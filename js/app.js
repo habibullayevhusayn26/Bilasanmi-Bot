@@ -81,7 +81,7 @@ async function selectMusic(id) {
     playingTrackId = id;
     renderMusicTracks();
   } catch (error) {
-    if (error.name === 'NotAllowedError') toast('Musiqani ijro etish uchun qayta bosing');
+    if (error.name === 'NotAllowedError') toast('Avtomatik ijro bloklandi. ♫ tugmasini bosing va musiqani boshlang.');
     else if (!audioFailureReported) toast(`${track.title} musiqasini ijro etib bo‘lmadi.`);
   }
 }
@@ -311,3 +311,4 @@ app.addEventListener('change', e => {
 
 show('<div class="gap"></div><p class="center">Yuklanmoqda… ❄️</p><button class="btn line" data-a="boot">Qayta urinish</button><div class="gap"></div>');
 run(boot);
+selectMusic('hedwigs-song');
