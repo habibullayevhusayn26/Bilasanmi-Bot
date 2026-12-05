@@ -19,6 +19,7 @@ import {
   applyPremiumEmojiToReplyMarkup
 } from './services/telegramEmojis.js';
 import { registerUser as registerNewUser } from './services/userRegistration.js';
+import { setLocalizedBotShortDescriptions } from './services/botDescriptions.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -695,6 +696,7 @@ async function startTelegramBot() {
   botId = me.id;
   configureResultsCard({ quizzes, telegramApi, botToken: BOT_TOKEN, botUsername });
   adminPanel = createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds: ADMIN_IDS, botId });
+  await setLocalizedBotShortDescriptions(telegramApi);
   try {
     await telegramApi('setChatMenuButton', {
       menu_button: {
