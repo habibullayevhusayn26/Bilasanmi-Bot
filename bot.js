@@ -45,6 +45,13 @@ const MIME_TYPES = {
   '.m4a': 'audio/mp4',
   '.mp3': 'audio/mpeg'
 };
+const NO_CACHE_FILES = new Set([
+  '/',
+  '/index.html',
+  '/css/style.css',
+  '/js/app.js',
+  '/js/holiday.js'
+]);
 const STATIC_FILES = new Map([
   ['/', path.join(ROOT, 'index.html')],
   ['/index.html', path.join(ROOT, 'index.html')],
@@ -376,7 +383,7 @@ async function serveStatic(pathname, response) {
     const contents = await readFile(filename);
     response.writeHead(200, {
       'Content-Type': MIME_TYPES[path.extname(filename)] || 'application/octet-stream',
-      'Cache-Control': pathname === '/' || pathname === '/index.html' ? 'no-cache' : 'public, max-age=3600',
+      'Cache-Control': NO_CACHE_FILES.has(pathname) ? 'no-store, max-age=0' : 'public, max-age=3600',
       'X-Content-Type-Options': 'nosniff'
     });
     response.end(contents);
