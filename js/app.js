@@ -1,4 +1,5 @@
-const MIN = 5;
+const MIN = 5, MAX = 15;
+const READY_TESTS = window.QUIZ_TEMPLATES;
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#1F4051'); tg.setBackgroundColor('#1F4051'); } catch (e) {} }
 
@@ -78,6 +79,8 @@ function saveMusicPreferences() {
 const link = () => `https://t.me/${bot}?start=${quiz.id}`;
 const pct = (s, n) => Math.round(s * 100 / n);
 const back = '<button class="link" data-a="home" style="align-self:flex-start">‹ Bosh sahifa</button>';
+const hasCorrectAnswer = question => Number.isInteger(question.right) &&
+  question.right >= 0 && question.right < question.options.length;
 
 function renderMusicTracks() {
   musicTrackList.innerHTML = MUSIC.map(track => {
@@ -192,23 +195,35 @@ const screens = {
     ${me.quizzes.map(q => `<button class="card row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
     <div class="gap"></div>${tree()}`);
   },
+  templates() {
+    show(`${back}
+    <h1>Tayyor testlardan tanlang</h1>
+    <p class="muted">Mavzuni tanlang, so‘ng har bir savol uchun to‘g‘ri javobni belgilang.</p>
+    <button class="btn line" data-a="blank">+ Bo‘sh test yaratish</button>
+    ${READY_TESTS.map((template, index) => `<button class="card row" data-a="template" data-v="${index}">
+      <span><b>${esc(template.emoji)} ${esc(template.title)}</b><br><span class="muted">${template.questions.length} ta savol</span></span><b>›</b>
+    </button>`).join('')}`);
+  },
   list() {
     const n = quiz.questions.length, locked = quiz.results.length > 0;
+    const unanswered = quiz.questions.some(question => !hasCorrectAnswer(question));
+    const canPublish = n >= MIN && n <= MAX && !unanswered;
     show(`${back}
     <label class="muted" for="title">Test nomi</label><input id="title" class="field" maxlength="50" value="${esc(quiz.title)}" ${locked ? 'disabled' : ''}>
-    <div class="muted">${locked ? 'Test yechilgan, savollar o‘zgarmaydi' : `${n} ta savol · kamida ${MIN} ta kerak`}</div>
-    ${quiz.questions.map((q, i) => `<div class="card row"><span><b>${i + 1}. ${esc(q.text)}</b><br><span class="muted">✓ ${esc(q.options[q.right])}</span></span>
+    <div class="muted">${locked ? 'Test yechilgan, savollar o‘zgarmaydi' : `${n} ta savol · ${MIN}–${MAX} ta bo‘lishi kerak`}</div>
+    ${unanswered ? '<div class="muted">E’lon qilishdan oldin har bir savol uchun to‘g‘ri javobni belgilang.</div>' : ''}
+    ${quiz.questions.map((q, i) => `<div class="card row"><span><b>${i + 1}. ${esc(q.text)}</b><br><span class="muted">${hasCorrectAnswer(q) ? `✓ ${esc(q.options[q.right])}` : '⚠️ To‘g‘ri javob belgilanmagan'}</span></span>
       ${locked ? '' : `<span><button class="link" style="color:#1F4051" data-a="edit" data-v="${i}">Tahrir</button><button class="link" style="color:#B42318" data-a="del" data-v="${i}" aria-label="O‘chirish">✕</button></span>`}</div>`).join('')}
     <div class="gap"></div>${n < 3 ? tree() : ''}
-    ${locked ? '' : '<button class="btn line" data-a="add">+ Savol qo‘shish</button>'}
+    ${locked || n >= MAX ? '' : '<button class="btn line" data-a="add">+ Savol qo‘shish</button>'}
     ${quiz.published ? '<button class="btn" data-a="share">Linkni ulashish</button><button class="btn line" data-a="rating">Natijalar</button>'
-      : `<button class="btn" data-a="publish" ${n < MIN ? 'disabled' : ''}>Testni e’lon qilish</button>`}`);
+      : `<button class="btn" data-a="publish" ${canPublish ? '' : 'disabled'}>Testni e’lon qilish</button>`}`);
   },
   form() {
     show(`<button class="link" data-a="list" style="align-self:flex-start">‹ Orqaga</button>
     <h1>Savolingni yoz</h1>
     <textarea id="q" class="field" rows="3" maxlength="140" placeholder="Masalan: sevimli rangim?" aria-label="Savol">${esc(draft.text)}</textarea>
-    <div class="muted">Javoblarni yoz va to‘g‘risini belgila (kamida 2 ta)</div>
+    <div class="muted">${draft.right === null ? 'To‘g‘ri javobni tanlang; javob variantlarini ham tahrirlashingiz mumkin.' : 'Javoblarni yoz va to‘g‘risini belgila (kamida 2 ta)'}</div>
     ${draft.options.map((o, i) => `<div class="opt"><input type="radio" name="r" value="${i}" ${i === draft.right ? 'checked' : ''} aria-label="${i + 1}-javob to‘g‘ri"><input class="field o" maxlength="60" value="${esc(o)}" placeholder="${i + 1}-javob" aria-label="${i + 1}-javob"></div>`).join('')}
     <button class="link" data-a="random">🎲 Tayyor savoldan olish</button>
     <div class="gap"></div><button class="btn" data-a="saveq">Saqlash</button>`);
@@ -290,9 +305,26 @@ function openForm(i) {
 
 const actions = {
   boot, home, list: screens.list, share: screens.share, rating: screens.rating,
-  new() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
+  new() { screens.templates(); },
+  blank() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
+  async template(index) {
+    const template = READY_TESTS[Number(index)];
+    if (!template) return toast('Tayyor test topilmadi');
+    quiz = {
+      id: null,
+      title: template.title,
+      questions: template.questions.map(({ text, options }) => ({ text, options: [...options], right: null })),
+      results: [],
+      published: false
+    };
+    await store(quiz.questions);
+    screens.list();
+  },
   open: openQuiz,
-  add() { openForm(null); },
+  add() {
+    if (quiz.questions.length >= MAX) return toast(`Testda ${MAX} tadan ko‘p savol bo‘lishi mumkin emas.`);
+    openForm(null);
+  },
   edit(i) { openForm(+i); },
   async del(i) { await store(quiz.questions.filter((_, k) => k !== +i)); screens.list(); },
   random() {
@@ -305,7 +337,9 @@ const actions = {
   async saveq() {
     const text = document.getElementById('q').value.trim();
     const all = [...document.querySelectorAll('.o')].map(e => e.value.trim());
-    const r = +document.querySelector('[name=r]:checked').value;
+    const selected = document.querySelector('[name=r]:checked');
+    if (!selected) return toast('To‘g‘ri javobni belgilang');
+    const r = +selected.value;
     const options = all.filter(Boolean);
     if (!text) return toast('Savolni yozing');
     if (options.length < 2) return toast('Kamida 2 ta javob yozing');

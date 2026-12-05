@@ -33,6 +33,7 @@ const BOT_POLLING = process.env.BOT_POLLING !== 'false';
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_AUTH_AGE_SECONDS = 24 * 60 * 60;
 const MIN_QUESTIONS = 5;
+const MAX_QUESTIONS = 15;
 const ADMIN_IDS = new Set((process.env.ADMIN_IDS || '')
   .split(',')
   .map((id) => id.trim())
@@ -58,6 +59,7 @@ const STATIC_FILES = new Map([
   ['/css/style.css', path.join(ROOT, 'css', 'style.css')],
   ['/js/app.js', path.join(ROOT, 'js', 'app.js')],
   ['/js/holiday.js', path.join(ROOT, 'js', 'holiday.js')],
+  ['/js/templates.js', path.join(ROOT, 'js', 'templates.js')],
   ['/images/banner.png', path.join(ROOT, 'images', 'banner.png')],
   ['/images/new-year-2027.png', path.join(ROOT, 'images', 'new-year-2027.png')],
   ['/images/corner-top-left.png', path.join(ROOT, 'images', 'corner-top-left.png')],
@@ -190,7 +192,7 @@ async function quizFor(id) {
 }
 
 function cleanQuestions(value) {
-  if (!Array.isArray(value) || value.length > 50) {
+  if (!Array.isArray(value) || value.length > MAX_QUESTIONS) {
     throw new HttpError(400, 'Savollar soni noto‘g‘ri.');
   }
   return value.map((question) => {
@@ -203,8 +205,10 @@ function cleanQuestions(value) {
       throw new HttpError(400, 'Savol yoki javoblar soni noto‘g‘ri.');
     }
     const options = question.options.map((option) => String(option).trim());
+    const hasValidRight = Number.isInteger(question.right) &&
+      question.right >= 0 && question.right < options.length;
     if (options.some((option) => !option || option.length > 60) ||
-        !Number.isInteger(question.right) || question.right < 0 || question.right >= options.length) {
+        (question.right !== null && !hasValidRight)) {
       throw new HttpError(400, 'Javob variantlari noto‘g‘ri.');
     }
     return { text, options, right: question.right };
@@ -326,6 +330,9 @@ async function handleApi(action, body, user) {
       const existing = await quizFor(id);
       if (existing.ownerId !== user.id) throw new HttpError(403, 'Bu test sizga tegishli emas.');
       if (existing.results.length) throw new HttpError(409, 'Test yechilgach savollarni o‘zgartirib bo‘lmaydi.');
+      if (existing.published && questions.some((question) => question.right === null)) {
+        throw new HttpError(400, 'E’lon qilingan testda har bir savol uchun to‘g‘ri javobni belgilang.');
+      }
       const updated = await quizzes.updateOne(
         { _id: id, ownerId: user.id, 'results.0': { $exists: false } },
         { $set: { title, questions, updatedAt: new Date() } }
@@ -357,11 +364,21 @@ async function handleApi(action, body, user) {
     const id = String(body.id || '');
     const quiz = await quizFor(id);
     if (quiz.ownerId !== user.id) throw new HttpError(403, 'Bu test sizga tegishli emas.');
-    if (quiz.questions.length < MIN_QUESTIONS) {
-      throw new HttpError(400, `Testni e’lon qilish uchun kamida ${MIN_QUESTIONS} ta savol kerak.`);
+    if (quiz.questions.length < MIN_QUESTIONS || quiz.questions.length > MAX_QUESTIONS) {
+      throw new HttpError(400, `Testni e’lon qilish uchun ${MIN_QUESTIONS}–${MAX_QUESTIONS} ta savol kerak.`);
+    }
+    if (quiz.questions.some((question) =>
+      !Number.isInteger(question.right) || question.right < 0 || question.right >= question.options.length
+    )) {
+      throw new HttpError(400, 'E’lon qilishdan oldin har bir savol uchun to‘g‘ri javobni belgilang.');
     }
     const updated = await quizzes.updateOne(
-      { _id: id, ownerId: user.id, 'questions.4': { $exists: true } },
+      {
+        _id: id,
+        ownerId: user.id,
+        'questions.4': { $exists: true },
+        'questions.15': { $exists: false }
+      },
       { $set: { published: true, updatedAt: new Date() } }
     );
     if (!updated.matchedCount) {
