@@ -13,6 +13,10 @@ import {
   reserveResultsCardRequest,
   sendResultsWithFallback
 } from './services/resultsCard.js';
+import {
+  applyPremiumEmojiMarkup,
+  applyPremiumEmojiToPayload
+} from './services/telegramEmojis.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -522,10 +526,11 @@ async function telegramRequest(method, options) {
 }
 
 async function telegramApi(method, payload = {}) {
+  const formattedPayload = applyPremiumEmojiToPayload(method, payload);
   return telegramRequest(method, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(formattedPayload)
   });
 }
 
@@ -533,7 +538,8 @@ async function telegramPhoto(chatId, image, caption, replyMarkup) {
   const form = new FormData();
   form.append('chat_id', String(chatId));
   form.append('photo', new Blob([image], { type: 'image/png' }), 'natijalar.png');
-  form.append('caption', caption);
+  form.append('caption', applyPremiumEmojiMarkup(caption));
+  form.append('parse_mode', 'HTML');
   if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
   return telegramRequest('sendPhoto', { method: 'POST', body: form });
 }
