@@ -123,10 +123,10 @@ function authenticate(initData) {
   if (authDate > now + 30 || now - authDate > MAX_AUTH_AGE_SECONDS) {
     throw new HttpError(401, 'Telegram tasdiqlash muddati tugagan. Ilovani qayta oching.');
   }
+  // Telegram's bot-token HMAC includes signature; only hash is excluded.
   params.delete('hash');
-  params.delete('signature');
   const checkString = [...params.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`)
     .join('\n');
   const secretKey = createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
