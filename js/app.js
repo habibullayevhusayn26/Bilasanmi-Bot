@@ -97,6 +97,11 @@ function setMusicPanel(open) {
   else musicToggle.focus();
 }
 
+function openMusicShortcut() {
+  setMusicPanel(true);
+  if (musicAudio.paused) void selectMusic(activeTrackId || 'hedwig-song');
+}
+
 async function selectMusic(id) {
   const track = MUSIC.find(item => item.id === id);
   if (!track) return;
@@ -117,7 +122,7 @@ async function selectMusic(id) {
     playingTrackId = id;
     renderMusicTracks();
   } catch (error) {
-    if (error.name === 'NotAllowedError') toast('Avtomatik ijro bloklandi. ♫ tugmasini bosing va musiqani boshlang.');
+    if (error.name === 'NotAllowedError') toast('Brauzer avtomatik ijroni blokladi. Musiqani boshlash uchun trekni bosing.');
     else if (!audioFailureReported) toast(`${track.title} musiqasini ijro etib bo‘lmadi.`);
   }
 }
@@ -163,7 +168,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !musicOverlay.hidden) setMusicPanel(false);
 });
 window.addEventListener('hashchange', () => {
-  if (location.hash === '#music') setMusicPanel(true);
+  if (location.hash === '#music') openMusicShortcut();
 });
 
 function profile() {
@@ -354,4 +359,4 @@ app.addEventListener('change', e => {
 
 show('<div class="gap"></div><p class="center">Yuklanmoqda… ❄️</p><button class="btn line" data-a="boot">Qayta urinish</button><div class="gap"></div>');
 run(boot);
-if (location.hash === '#music') setMusicPanel(true);
+if (location.hash === '#music') openMusicShortcut();
