@@ -50,6 +50,7 @@ button,input,textarea{font:inherit}
 .btn.gold{background:#FFD27A;box-shadow:0 4px 0 #BE9140}
 .btn.danger{background:#FDE8E6;color:#B42318;box-shadow:0 4px 0 #D98F84}
 .btn.line{background:transparent;color:#BFE6F7;border:2px solid #BFE6F7;box-shadow:none}
+.form-actions{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .btn:disabled{opacity:.45;cursor:default}
 .link{background:none;border:0;color:#BFE6F7;font-weight:700;padding:10px;cursor:pointer;text-decoration:underline}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:0;text-align:left}

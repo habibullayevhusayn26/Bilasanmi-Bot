@@ -2,17 +2,44 @@ const MIN = 5, MAX = 15;
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#1F4051'); tg.setBackgroundColor('#1F4051'); } catch (e) {} }
 
-const READY = [
+const BASE_READY = [
   ['Sevimli rangim?', ['Ko‘k','Qizil','Qora','Oq']],
   ['Eng yoqtirgan taomim?', ['Osh','Manti','Lag‘mon','Somsa']],
   ['Orzuimdagi shahar?', ['Istanbul','Dubay','Tokio','Parij']],
   ['Qaysi faslni yoqtiraman?', ['Qish','Bahor','Yoz','Kuz']],
   ['Bo‘sh vaqtimda nima qilaman?', ['Uxlayman','Kitob o‘qiyman','Sport','Telefon']],
-  ['Yangi yilda nima xohlayman?', ['Sayohat','Telefon','Sog‘liq','Mashina']],
-  ...window.QUIZ_TEMPLATES.flatMap(template =>
-    template.questions.map(({ text, options }) => [text, options])
-  )
+  ['Yangi yilda nima xohlayman?', ['Sayohat','Telefon','Sog‘liq','Mashina']]
 ];
+let readyQuestionsPromise;
+function loadReadyQuestions() {
+  const questions = () => [
+    ...BASE_READY,
+    ...window.QUIZ_TEMPLATES.flatMap(template =>
+      template.questions.map(({ text, options }) => [text, options])
+    )
+  ];
+  if (Array.isArray(window.QUIZ_TEMPLATES)) return Promise.resolve(questions());
+  if (!readyQuestionsPromise) {
+    readyQuestionsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'js/templates.js?v=20261205-1';
+      script.onload = () => {
+        if (!Array.isArray(window.QUIZ_TEMPLATES)) {
+          readyQuestionsPromise = null;
+          reject(new Error('Tayyor savollar yuklanmadi. Qayta urinib ko‘ring.'));
+          return;
+        }
+        resolve(questions());
+      };
+      script.onerror = () => {
+        readyQuestionsPromise = null;
+        reject(new Error('Tayyor savollarni yuklab bo‘lmadi. Internetni tekshiring.'));
+      };
+      document.head.append(script);
+    });
+  }
+  return readyQuestionsPromise;
+}
 const HEDWIGS_SONG_ID = 'hedwigs-song';
 const MUSIC = [
   { id: 'jingle-bell-rock', title: 'Jingle Bell Rock', duration: '2:10', src: 'music/Bobby%20Helms%20Jingle%20Bell%20Rock.m4a' },
@@ -69,6 +96,13 @@ function show(html) { app.innerHTML = html; scrollTo(0, 0); }
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; clearTimeout(t.h); t.h = setTimeout(() => t.textContent = '', 3200); }
 function confirmDeleteQuiz(title) {
   const message = `“${title}” testi va uning barcha natijalari butunlay o‘chiriladi. Davom etasizmi?`;
+  if (tg && typeof tg.showConfirm === 'function') {
+    return new Promise(resolve => tg.showConfirm(message, resolve));
+  }
+  return Promise.resolve(window.confirm(message));
+}
+function confirmFinishQuestions() {
+  const message = 'Savol tuzishni yakunlaysizmi? To‘liq kiritilgan joriy savol saqlanadi.';
   if (tg && typeof tg.showConfirm === 'function') {
     return new Promise(resolve => tg.showConfirm(message, resolve));
   }
@@ -227,7 +261,10 @@ const screens = {
     <div class="muted">${draft.right === null ? 'To‘g‘ri javobni tanlang; javob variantlarini ham tahrirlashingiz mumkin.' : 'Javoblarni yoz va to‘g‘risini belgila (kamida 2 ta)'}</div>
     ${draft.options.map((o, i) => `<div class="opt"><input type="radio" name="r" value="${i}" ${i === draft.right ? 'checked' : ''} aria-label="${i + 1}-javob to‘g‘ri"><input class="field o" maxlength="60" value="${esc(o)}" placeholder="${i + 1}-javob" aria-label="${i + 1}-javob"></div>`).join('')}
     <button class="link" data-a="random">🎲 Tayyor savoldan olish</button>
-    <div class="gap"></div><button class="btn" data-a="saveq">Saqlash</button>`);
+    <div class="gap"></div>
+    ${quiz.questions.length >= MIN
+      ? '<div class="form-actions"><button class="btn" data-a="saveq">Saqlash</button><button class="btn gold" data-a="finishQuestions">Yakunlash</button></div>'
+      : '<button class="btn" data-a="saveq">Saqlash</button>'}`);
   },
   share() {
     show(`${back}${tree()}<h1 class="center">Testing tayyor!</h1>
@@ -281,6 +318,7 @@ const screens = {
 
 async function openQuiz(id) {
   quiz = await api('open', { id });
+  if (quiz.role === 'owner' && !me) me = await api('me');
   if (quiz.role === 'owner') quiz.published ? screens.rating() : screens.list();
   else quiz.result ? screens.result(quiz.result) : screens.invite();
 }
@@ -290,7 +328,8 @@ async function boot() {
     me = { name: 'Aziz', quizzes: [] }; screens.home();
     return toast('Ko‘rish rejimi: saqlash faqat Telegram ichida ishlaydi');
   }
-  me = await api('me'); startId ? await openQuiz(startId) : screens.home();
+  if (startId) return openQuiz(startId);
+  me = await api('me'); screens.home();
 }
 
 // Serverga saqlaydi; xato bo'lsa eski holat qoladi
@@ -303,6 +342,25 @@ function openForm(i) {
   const q = i === null ? { text: '', options: [], right: 0 } : quiz.questions[i];
   draft = { text: q.text, options: [...q.options, '', '', '', ''].slice(0, 4), right: q.right };
   screens.form();
+}
+
+async function saveQuestion(finish = false) {
+  const text = document.getElementById('q').value.trim();
+  const all = [...document.querySelectorAll('.o')].map(e => e.value.trim());
+  const selected = document.querySelector('[name=r]:checked');
+  if (!selected) return toast('To‘g‘ri javobni belgilang');
+  const r = +selected.value;
+  const options = all.filter(Boolean);
+  if (!text) return toast('Savolni yozing');
+  if (options.length < 2) return toast('Kamida 2 ta javob yozing');
+  if (!all[r]) return toast('To‘g‘ri deb belgilangan javob bo‘sh');
+  const q = { text, options, right: all.slice(0, r).filter(Boolean).length };
+  const next = [...quiz.questions];
+  const wasEditing = editing !== null;
+  wasEditing ? next[editing] = q : next.push(q);
+  await store(next);
+  if (finish || wasEditing || quiz.questions.length >= MAX) screens.list();
+  else openForm(null);
 }
 
 const actions = {
@@ -325,27 +383,21 @@ const actions = {
   },
   edit(i) { openForm(+i); },
   async del(i) { await store(quiz.questions.filter((_, k) => k !== +i)); screens.list(); },
-  random() {
+  async random() {
     const used = [...quiz.questions.map(q => q.text), document.getElementById('q').value];
-    const pool = READY.filter(r => !used.includes(r[0]));
+    const ready = await loadReadyQuestions();
+    const pool = ready.filter(r => !used.includes(r[0]));
     if (!pool.length) return toast('Tayyor savollar tugadi');
     const [text, options] = pool[Math.floor(Math.random() * pool.length)];
     draft = { text, options: [...options], right: null }; screens.form();
   },
-  async saveq() {
+  saveq() { return saveQuestion(); },
+  async finishQuestions() {
+    if (!await confirmFinishQuestions()) return;
     const text = document.getElementById('q').value.trim();
-    const all = [...document.querySelectorAll('.o')].map(e => e.value.trim());
-    const selected = document.querySelector('[name=r]:checked');
-    if (!selected) return toast('To‘g‘ri javobni belgilang');
-    const r = +selected.value;
-    const options = all.filter(Boolean);
-    if (!text) return toast('Savolni yozing');
-    if (options.length < 2) return toast('Kamida 2 ta javob yozing');
-    if (!all[r]) return toast('To‘g‘ri deb belgilangan javob bo‘sh');
-    const q = { text, options, right: all.slice(0, r).filter(Boolean).length };
-    const next = [...quiz.questions];
-    editing === null ? next.push(q) : next[editing] = q;
-    await store(next); screens.list();
+    const options = [...document.querySelectorAll('.o')].map(e => e.value.trim());
+    if (editing !== null || text || options.some(Boolean)) return saveQuestion(true);
+    screens.list();
   },
   async publish() { quiz = await api('publish', { id: quiz.id }); screens.share(); },
   copy() {
