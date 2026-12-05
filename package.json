@@ -5,15 +5,13 @@
   "type": "module",
   "scripts": {
     "start": "node bot.js",
-    "test": "node --test",
-    "postinstall": "puppeteer browsers install chrome"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "mongodb": "^6.18.0",
-    "puppeteer": "^26.0.0",
     "sharp": "^0.35.6"
   }
 }

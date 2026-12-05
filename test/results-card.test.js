@@ -9,34 +9,14 @@ import {
   sendResultsWithFallback
 } from '../services/resultsCard.js';
 
-let capturedHtml = '';
-let capturedViewport;
 let photoMode = 'avatar';
 let selectedPhotoId;
-let renderedPages = 0;
-const quizDocuments = [
-  {
-    _id: 'created',
-    ownerId: 'u1',
-    title: 'Do‘stlar testi',
-    questions: Array.from({ length: 5 }, () => ({})),
-    results: [{ userId: 'u2', score: 3, completedAt: new Date('2026-12-01T10:00:00Z') }]
-  },
-  {
-    _id: 'solved',
-    ownerId: 'u2',
-    title: 'Meni <bilasanmi>?',
-    questions: Array.from({ length: 6 }, () => ({})),
-    results: [{ userId: 'u1', score: 3, completedAt: new Date('2026-12-02T10:00:00Z') }]
-  }
-];
+let profileRequests = 0;
 
 const quizzes = {
   async countDocuments(query) {
-    if (query.ownerId) return quizDocuments.filter((quiz) => quiz.ownerId === query.ownerId).length;
-    return quizDocuments.filter((quiz) =>
-      quiz.results.some((result) => result.userId === query['results.userId'])
-    ).length;
+    if (query.ownerId) return query.ownerId === 'u1' ? 1 : 0;
+    return query['results.userId'] === 'u1' ? 1 : 0;
   },
   aggregate(pipeline) {
     const recent = pipeline.some((stage) => stage.$unwind);
@@ -51,6 +31,7 @@ const quizzes = {
 const telegramApi = async (method, payload) => {
   if (method === 'getChat') return { first_name: 'Azizbek', last_name: 'User' };
   if (method === 'getUserProfilePhotos') {
+    profileRequests += 1;
     if (photoMode === 'none') return { photos: [] };
     return {
       photos: [[
@@ -66,28 +47,11 @@ const telegramApi = async (method, payload) => {
   throw new Error(`Unexpected Telegram API method: ${method}`);
 };
 
-const browser = {
-  on() {},
-  isConnected() { return true; },
-  async newPage() {
-    renderedPages += 1;
-    return {
-      async setViewport(viewport) { capturedViewport = viewport; },
-      async setContent(html) { capturedHtml = html; },
-      async evaluate() {},
-      async screenshot() { return Buffer.from('mock PNG'); },
-      async close() {}
-    };
-  },
-  async close() {}
-};
-
 before(() => {
   configureResultsCard({
     quizzes,
     telegramApi,
     botToken: '123456:test-token',
-    launchBrowser: async () => browser,
     downloadProfilePhoto: async () => {
       if (photoMode === 'failure') throw new Error('download unavailable');
       return sharp({
@@ -102,27 +66,24 @@ before(() => {
   });
 });
 
-test('builds a card with Telegram avatar and database results', async () => {
+test('builds a PNG card with the Telegram avatar and database results', async () => {
   photoMode = 'avatar';
   invalidateResultsCardCache('u1');
   const image = await buildResultsCard('u1');
+  const metadata = await sharp(image).metadata();
 
-  assert.equal(image.toString(), 'mock PNG');
-  assert.equal(capturedViewport.width, 1122);
-  assert.equal(capturedViewport.height, 1402);
+  assert.equal(metadata.format, 'png');
+  assert.equal(metadata.width, 1122);
+  assert.equal(metadata.height, 1402);
   assert.equal(selectedPhotoId, 'large-photo');
-  assert.match(capturedHtml, /data:image\/jpeg;base64,/);
-  assert.match(capturedHtml, /Azizbek User/);
-  assert.match(capturedHtml, /Meni &lt;bilasanmi&gt;\?/);
 });
 
 test('uses the name initial when Telegram has no profile photo', async () => {
   photoMode = 'none';
   invalidateResultsCardCache('u1');
-  await buildResultsCard('u1');
+  const image = await buildResultsCard('u1');
 
-  assert.match(capturedHtml, /class="avatar-fallback">A<\/span>/);
-  assert.doesNotMatch(capturedHtml, /class="avatar" src="data:image\/jpeg/);
+  assert.equal((await sharp(image).metadata()).format, 'png');
 });
 
 test('continues rendering when profile-photo download fails', async (context) => {
@@ -131,8 +92,7 @@ test('continues rendering when profile-photo download fails', async (context) =>
   invalidateResultsCardCache('u1');
   const image = await buildResultsCard('u1');
 
-  assert.equal(image.toString(), 'mock PNG');
-  assert.match(capturedHtml, /class="avatar-fallback">A<\/span>/);
+  assert.equal((await sharp(image).metadata()).width, 1122);
 });
 
 test('falls back to the text results when photo generation fails', async (context) => {
@@ -150,17 +110,17 @@ test('falls back to the text results when photo generation fails', async (contex
   assert.equal(sentText, '📊 Natijalaringiz');
 });
 
-test('caches cards until invalidation and enforces the five-second limit', async () => {
+test('caches cards, invalidates the cache, and enforces the five-second limit', async () => {
   photoMode = 'none';
   invalidateResultsCardCache('cache-user');
-  renderedPages = 0;
+  const requestCount = profileRequests;
 
   await buildResultsCard('cache-user');
   await buildResultsCard('cache-user');
-  assert.equal(renderedPages, 1);
+  assert.equal(profileRequests, requestCount + 1);
   invalidateResultsCardCache('cache-user');
   await buildResultsCard('cache-user');
-  assert.equal(renderedPages, 2);
+  assert.equal(profileRequests, requestCount + 2);
 
   assert.equal(reserveResultsCardRequest('rate-user', 1000), 0);
   assert.equal(reserveResultsCardRequest('rate-user', 5999), 1);

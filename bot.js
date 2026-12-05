@@ -7,10 +7,8 @@ import { MongoClient } from 'mongodb';
 import { createAdminPanel } from './admin.js';
 import {
   buildResultsCard,
-  closeResultsCardBrowser,
   configureResultsCard,
   getResultsText,
-  initializeResultsCardBrowser,
   invalidateResultsCardCache,
   reserveResultsCardRequest,
   sendResultsWithFallback
@@ -691,15 +689,6 @@ async function startTelegramBot() {
   botUsername = me.username;
   botId = me.id;
   configureResultsCard({ quizzes, telegramApi, botToken: BOT_TOKEN, botUsername });
-  try {
-    await initializeResultsCardBrowser();
-  } catch (error) {
-    console.error(
-      'Could not start the results-card browser. Install Chrome with `npx puppeteer browsers install chrome` ' +
-      'and the required Linux libraries; image requests will use text fallback:',
-      error.message
-    );
-  }
   adminPanel = createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds: ADMIN_IDS, botId });
   try {
     await telegramApi('setChatMenuButton', {
@@ -747,7 +736,6 @@ async function shutdown(signal) {
   });
   const cleanup = [
     closeServer,
-    closeResultsCardBrowser(),
     mongoClient ? mongoClient.close() : Promise.resolve()
   ];
   const results = await Promise.allSettled(cleanup);

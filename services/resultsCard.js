@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import puppeteer from 'puppeteer';
 import sharp from 'sharp';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -9,7 +8,8 @@ const WIDTH = 1122;
 const HEIGHT = 1402;
 const DESIGN_WIDTH = 768;
 const DESIGN_HEIGHT = 960;
-const SCALE = WIDTH / DESIGN_WIDTH;
+const SCALE_X = WIDTH / DESIGN_WIDTH;
+const SCALE_Y = HEIGHT / DESIGN_HEIGHT;
 const CACHE_MS = 60_000;
 const RATE_LIMIT_MS = 5_000;
 const MAX_CONCURRENT_RENDERS = 3;
@@ -23,18 +23,15 @@ const revisions = new Map();
 const renderWaiters = [];
 let activeRenders = 0;
 let runtime;
-let browser;
-let browserPromise;
-let backgroundUriPromise;
-let fontDataPromise;
+let backgroundPromise;
 
-function escapeHtml(value) {
+function escapeXml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
-    "'": '&#39;'
+    "'": '&apos;'
   }[character]));
 }
 
@@ -75,65 +72,11 @@ export function configureResultsCard(options) {
     ...options,
     backgroundPath: options.backgroundPath || path.join(ROOT, 'assets', 'natijalarim_bg.png')
   };
-  backgroundUriPromise = null;
-  fontDataPromise = null;
 }
 
-async function getBackgroundUri() {
-  if (!backgroundUriPromise) {
-    backgroundUriPromise = readFile(requireRuntime().backgroundPath)
-      .then((contents) => `data:image/png;base64,${contents.toString('base64')}`);
-  }
-  return backgroundUriPromise;
-}
-
-async function getFontData() {
-  if (!fontDataPromise) {
-    const fontPath = path.join(ROOT, 'assets', 'fonts');
-    fontDataPromise = Promise.all([
-      readFile(path.join(fontPath, 'poppins-700.woff2')),
-      readFile(path.join(fontPath, 'poppins-800.woff2'))
-    ]).then(([bold, extraBold]) => ({
-      bold: bold.toString('base64'),
-      extraBold: extraBold.toString('base64')
-    }));
-  }
-  return fontDataPromise;
-}
-
-async function getBrowser() {
-  if (browser && (typeof browser.isConnected !== 'function' || browser.isConnected())) {
-    return browser;
-  }
-  if (!browserPromise) {
-    const launch = runtime.launchBrowser || (() => puppeteer.launch({
-      headless: true,
-      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
-    }));
-    browserPromise = Promise.resolve().then(launch).then((instance) => {
-      browser = instance;
-      instance.on('disconnected', () => {
-        if (browser === instance) browser = null;
-      });
-      return instance;
-    }).finally(() => {
-      browserPromise = null;
-    });
-  }
-  return browserPromise;
-}
-
-export async function initializeResultsCardBrowser() {
-  await getBrowser();
-}
-
-export async function closeResultsCardBrowser() {
-  const current = browser || (browserPromise ? await browserPromise : null);
-  browser = null;
-  if (current && (typeof current.isConnected !== 'function' || current.isConnected())) {
-    await current.close();
-  }
+async function getBackground() {
+  if (!backgroundPromise) backgroundPromise = readFile(requireRuntime().backgroundPath);
+  return backgroundPromise;
 }
 
 async function withRenderSlot(render) {
@@ -159,7 +102,7 @@ function choosePhotoSize(photos) {
   return ordered.find((photo) => photo.width >= 160 || photo.height >= 160) || ordered.at(-1);
 }
 
-async function getAvatarDataUri(userId) {
+async function getAvatar(userId) {
   const { telegramApi, botToken, downloadProfilePhoto } = requireRuntime();
   try {
     const photos = await telegramApi('getUserProfilePhotos', {
@@ -179,11 +122,10 @@ async function getAvatarDataUri(userId) {
     if (response instanceof Response && !response.ok) {
       throw new Error(`Profile photo download failed with HTTP ${response.status}.`);
     }
-    const image = response instanceof Response
+    const contents = response instanceof Response
       ? Buffer.from(await response.arrayBuffer())
       : Buffer.from(response);
-    const jpeg = await sharp(image).rotate().jpeg().toBuffer();
-    return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+    return await sharp(contents).rotate().jpeg().toBuffer();
   } catch (error) {
     const message = String(error?.message || error).replaceAll(botToken, '[redacted]');
     console.warn('Telegram profile photo unavailable; using the name initial:', message);
@@ -232,23 +174,21 @@ async function getResultsSnapshot(userId) {
       { $limit: 10 }
     ]).toArray()
   ]);
-  const recent = recentRows.map((result) => ({
-    title: result.title || 'Nomsiz test',
-    correct: Math.max(0, Number(result.correct) || 0),
-    total: Math.max(0, Number(result.total) || 0)
-  }));
-
   return {
     createdCount,
     friendAttempts: friendRows[0]?.total || 0,
     completedCount,
-    recent
+    recent: recentRows.map((result) => ({
+      title: result.title || 'Nomsiz test',
+      correct: Math.max(0, Number(result.correct) || 0),
+      total: Math.max(0, Number(result.total) || 0)
+    }))
   };
 }
 
 function textForSummary(summary) {
   const recentLines = summary.recent.map((result) =>
-    `• ${escapeHtml(result.title)} — <b>${result.correct}/${result.total}</b>`
+    `• ${escapeXml(result.title)} — <b>${result.correct}/${result.total}</b>`
   );
   return [
     '📊 <b>Natijalaringiz</b>',
@@ -270,116 +210,92 @@ export async function getResultsText(userId) {
   return textForSummary(summary);
 }
 
-function buildHtml({ backgroundUri, fontData, avatarUri, name, summary, botUsername }) {
-  const safeName = escapeHtml(truncate(name || 'Do‘st', 18));
-  const initial = escapeHtml(Array.from(name || 'D')[0]?.toLocaleUpperCase('uz') || 'D');
-  const title = summary.recent[0]?.title || 'Hali test yechilmagan';
-  const correct = summary.recent[0]?.correct ?? 0;
-  const total = summary.recent[0]?.total ?? 1;
-  const progress = total ? Math.max(0, Math.min(1, correct / total)) : 0;
-  const countSize = (value) => {
-    const length = formatCount(value).length;
-    return length > 4 ? 42 : length > 2 ? 55 : 68;
-  };
-  const nameSize = safeName.length > 14 ? 31 : safeName.length > 10 ? 35 : 40;
-  const handle = botUsername ? `@${botUsername}` : '@Do_u_knowmebot';
-  const avatar = avatarUri
-    ? `<img class="avatar" src="${avatarUri}" alt="">`
-    : `<span class="avatar-fallback">${initial}</span>`;
-  const cards = [
-    { x: 48, count: summary.createdCount, color: 'yellow', lines: ['Siz yaratgan', 'testlar'] },
-    { x: 276, count: summary.friendAttempts, color: 'pink', lines: ['Do‘stlar', 'yechgan'] },
-    { x: 504, count: summary.completedCount, color: 'cyan', lines: ['Siz yechgan', 'testlar'] }
-  ].map((card) => `
-    <div class="stat ${card.color}" style="left:${card.x}px">
-      <div class="stat-number" style="font-size:${countSize(card.count)}px">${escapeHtml(formatCount(card.count))}</div>
-      <div class="stat-label">${card.lines.map(escapeHtml).join('<br>')}</div>
-    </div>`).join('');
-  const imageElement = (uri, className) => `<img class="${className}" src="${uri}" alt="">`;
-  const progressWidth = (894 * progress) / SCALE;
-
-  return `<!doctype html>
-<html lang="uz">
-<head>
-<meta charset="utf-8">
-<style>
-@font-face{font-family:Poppins;src:url(data:font/woff2;base64,${fontData.bold}) format('woff2');font-weight:700}
-@font-face{font-family:Poppins;src:url(data:font/woff2;base64,${fontData.extraBold}) format('woff2');font-weight:800}
-*{box-sizing:border-box}
-html,body{margin:0;width:${WIDTH}px;height:${HEIGHT}px;overflow:hidden;background:#19004b}
-.canvas{position:relative;width:${DESIGN_WIDTH}px;height:${DESIGN_HEIGHT}px;transform:scale(${SCALE});transform-origin:top left;overflow:hidden;font-family:Poppins,Montserrat,Arial,sans-serif}
-.background{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
-.layer{position:absolute;inset:0}
-.brand{position:absolute;left:130px;top:61px;color:#fff;font-size:46px;font-weight:800;line-height:1;text-shadow:0 3px 4px #27104e}
-.brand span{color:#ffe12d}
-.pill{position:absolute;right:53px;top:64px;min-width:145px;height:40px;padding:0 13px;border-radius:22px;background:#28d7dc;color:#082455;display:flex;align-items:center;justify-content:center;gap:4px;font-size:18px;font-weight:800}
-.avatar-wrap{position:absolute;left:52px;top:167px;width:122px;height:122px;border-radius:50%;border:6px solid #ffe14d;background:#f32c84;box-shadow:0 0 16px #ffc928}
-.avatar,.avatar-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:50%;object-fit:cover;color:#fff;font-size:55px;font-weight:800}
-.greeting{position:absolute;left:200px;top:177px;color:#ffe12d;font-size:23px;font-weight:800}
-.name{position:absolute;left:200px;top:204px;max-width:276px;white-space:nowrap;overflow:hidden;color:#fff;font-size:${nameSize}px;font-weight:800;line-height:1.2;text-shadow:0 2px 4px #241042}
-.year{position:absolute;right:49px;top:194px;color:#ffca30;font-size:84px;font-weight:800;font-style:italic;line-height:1;text-shadow:0 0 8px #fff1a3,0 6px 6px #b45400;transform:rotate(-8deg)}
-.section-title{position:absolute;left:50px;top:327px;color:#fff;font-size:29px;font-weight:800;line-height:1.2;text-shadow:0 2px 5px #1e074e}
-.stat{position:absolute;top:374px;width:216px;height:186px;border:2px solid rgba(255,255,255,.68);border-radius:29px;display:flex;flex-direction:column;align-items:center;box-shadow:0 7px 14px rgba(13,0,45,.4),inset 0 1px 5px rgba(255,255,255,.7)}
-.stat.yellow{background:linear-gradient(145deg,rgba(255,241,61,.96),rgba(255,185,18,.97));color:#21145a}
-.stat.pink{background:linear-gradient(145deg,rgba(255,90,173,.95),rgba(242,29,116,.97));color:#fff}
-.stat.cyan{background:linear-gradient(145deg,rgba(71,247,247,.96),rgba(12,203,225,.97));color:#071e54}
-.stat-number{position:absolute;top:12px;width:100%;text-align:center;line-height:1.3;font-weight:800}
-.stat-label{position:absolute;top:116px;width:100%;padding:0 8px;text-align:center;font-size:19px;font-weight:800;line-height:1.25}
-.recent-title{position:absolute;left:50px;top:603px;color:#fff;font-size:28px;font-weight:800;line-height:1.2;text-shadow:0 2px 5px #1e074e}
-.recent-panel{position:absolute;left:52px;top:652px;width:664px;height:109px;border:1.5px solid rgba(255,255,255,.45);border-radius:28px;background:rgba(131,40,189,.43);box-shadow:0 5px 16px rgba(14,0,44,.32),inset 0 1px 10px rgba(255,255,255,.18)}
-.recent-name{position:absolute;left:77px;top:674px;width:490px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:29px;font-weight:800}
-.score{position:absolute;right:78px;top:668px;color:#ffe12d;font-size:38px;font-weight:800;text-shadow:0 2px 4px #9a4c04}
-.track{position:absolute;left:77px;top:725px;width:612px;height:16px;border-radius:10px;background:rgba(255,255,255,.27);overflow:hidden}
-.progress{height:100%;width:${progressWidth}px;border-radius:inherit;background:linear-gradient(90deg,#ff4a96,#ffdb3a)}
-.footer{position:absolute;left:0;right:0;top:868px;color:#ffdb27;text-align:center;font-size:23px;font-weight:800;text-shadow:0 2px 4px #4e0c91}
-</style>
-</head>
-<body>
-<main class="canvas">
-${imageElement(backgroundUri, 'background')}
-<div class="layer">
-  <div class="brand">Bilasanmi<span>?</span></div>
-  <div class="pill"><span>📊</span><span>Natijalarim</span></div>
-  <div class="avatar-wrap">${avatar}</div>
-  <div class="greeting">Salom,</div>
-  <div class="name">${safeName}</div>
-  <div class="year">2027</div>
-  <div class="section-title">Natijalaringiz</div>
-  ${cards}
-  <div class="recent-title">So‘nggi yechgan testlaringiz</div>
-  <div class="recent-panel"></div>
-  <div class="recent-name">${escapeHtml(truncate(title, 32))}</div>
-  <div class="score">${correct}/${total}</div>
-  <div class="track"><div class="progress"></div></div>
-  <div class="footer">${escapeHtml(handle)}</div>
-</div>
-</main>
-</body>
-</html>`;
+function statCard({ x, count, color, firstLine, secondLine }) {
+  const value = escapeXml(formatCount(count));
+  const numberSize = value.length > 4 ? 42 : value.length > 2 ? 55 : 68;
+  return `<g filter="url(#shadow)">
+    <rect x="${x}" y="374" width="216" height="186" rx="29" fill="url(#${color})" stroke="#FFFFFF" stroke-opacity=".68" stroke-width="2"/>
+    <text x="${x + 108}" y="459" fill="${color === 'pink' ? '#FFFFFF' : '#201451'}" font-family="Arial,sans-serif" font-size="${numberSize}" font-weight="bold" text-anchor="middle">${value}</text>
+    <text x="${x + 108}" y="514" fill="${color === 'pink' ? '#FFFFFF' : '#201451'}" font-family="Arial,sans-serif" font-size="19" font-weight="bold" text-anchor="middle">${escapeXml(firstLine)}</text>
+    <text x="${x + 108}" y="539" fill="${color === 'pink' ? '#FFFFFF' : '#201451'}" font-family="Arial,sans-serif" font-size="19" font-weight="bold" text-anchor="middle">${escapeXml(secondLine)}</text>
+  </g>`;
 }
 
-async function renderCard(html) {
-  return withRenderSlot(async () => {
-    const currentBrowser = await getBrowser();
-    const page = await currentBrowser.newPage();
-    try {
-      await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
-      await page.setContent(html, { waitUntil: 'load' });
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        await Promise.all(Array.from(document.images, (image) => {
-          if (image.complete) return Promise.resolve();
-          return new Promise((resolve, reject) => {
-            image.onload = resolve;
-            image.onerror = reject;
-          });
-        }));
-      });
-      return Buffer.from(await page.screenshot({ type: 'png' }));
-    } finally {
-      await page.close();
-    }
-  });
+function buildOverlay({ name, avatar, summary, botUsername }) {
+  const safeName = escapeXml(truncate(name || 'Do‘st', 18));
+  const initial = escapeXml(Array.from(name || 'D')[0]?.toLocaleUpperCase('uz') || 'D');
+  const nameSize = safeName.length > 14 ? 31 : safeName.length > 10 ? 35 : 40;
+  const latest = summary.recent[0] || { title: 'Hali test yechilmagan', correct: 0, total: 1 };
+  const title = escapeXml(truncate(latest.title, 32));
+  const correct = latest.correct;
+  const total = latest.total || 1;
+  const progress = Math.max(0, Math.min(1, correct / total));
+  const progressWidth = (894 * progress) / SCALE_X;
+  const handle = escapeXml(`@${botUsername || 'Do_u_knowmebot'}`);
+  const avatarGraphic = avatar
+    ? '<circle cx="113" cy="228" r="58" fill="none" stroke="#FFE14D" stroke-width="6" filter="url(#glow)"/>'
+    : `<circle cx="113" cy="228" r="58" fill="url(#pink)" stroke="#FFE14D" stroke-width="6" filter="url(#glow)"/>
+       <text x="113" y="247" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="55" font-weight="bold" text-anchor="middle">${initial}</text>`;
+  const stats = [
+    { x: 48, count: summary.createdCount, color: 'yellow', firstLine: 'Siz yaratgan', secondLine: 'testlar' },
+    { x: 276, count: summary.friendAttempts, color: 'pink', firstLine: 'Do‘stlar', secondLine: 'yechgan' },
+    { x: 504, count: summary.completedCount, color: 'cyan', firstLine: 'Siz yechgan', secondLine: 'testlar' }
+  ].map(statCard).join('');
+
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${DESIGN_WIDTH} ${DESIGN_HEIGHT}">
+<defs>
+  <linearGradient id="yellow" x2="0" y2="1"><stop stop-color="#FFF13D"/><stop offset="1" stop-color="#FFB912"/></linearGradient>
+  <linearGradient id="pink" x2="0" y2="1"><stop stop-color="#FF5AAD"/><stop offset="1" stop-color="#F21D74"/></linearGradient>
+  <linearGradient id="cyan" x2="0" y2="1"><stop stop-color="#47F7F7"/><stop offset="1" stop-color="#0CCBE1"/></linearGradient>
+  <linearGradient id="score"><stop stop-color="#FF4A96"/><stop offset="1" stop-color="#FFDB3A"/></linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#08001F" flood-opacity=".42"/></filter>
+  <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<g font-family="Arial,sans-serif">
+  <text x="130" y="103" fill="#FFFFFF" font-size="46" font-weight="bold">Bilasanmi<tspan fill="#FFE12D">?</tspan></text>
+  <rect x="570" y="64" width="145" height="40" rx="20" fill="#28D7DC"/>
+  <rect x="586" y="76" width="5" height="17" rx="1" fill="#FFFFFF"/><rect x="594" y="81" width="5" height="12" rx="1" fill="#FFFFFF"/><rect x="602" y="72" width="5" height="21" rx="1" fill="#FFFFFF"/>
+  <text x="658" y="90" fill="#082455" font-size="17" font-weight="bold" text-anchor="middle">Natijalarim</text>
+  ${avatarGraphic}
+  <text x="200" y="201" fill="#FFE12D" font-size="23" font-weight="bold">Salom,</text>
+  <text x="200" y="247" fill="#FFFFFF" font-size="${nameSize}" font-weight="bold">${safeName}</text>
+  <text x="475" y="244" fill="#FFCA30" font-size="84" font-style="italic" font-weight="bold" filter="url(#glow)" transform="rotate(-8 570 220)">2027</text>
+  <text x="50" y="355" fill="#FFFFFF" font-size="29" font-weight="bold">Natijalaringiz</text>
+  ${stats}
+  <text x="50" y="629" fill="#FFFFFF" font-size="28" font-weight="bold">So‘nggi yechgan testlaringiz</text>
+  <rect x="52" y="652" width="664" height="109" rx="28" fill="#8328BD" fill-opacity=".43" stroke="#FFFFFF" stroke-opacity=".45" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="77" y="713" fill="#FFFFFF" font-size="29" font-weight="bold">${title}</text>
+  <text x="690" y="711" fill="#FFE12D" font-size="38" font-weight="bold" text-anchor="end">${correct}/${total}</text>
+  <rect x="77" y="725" width="612" height="16" rx="8" fill="#FFFFFF" fill-opacity=".27"/>
+  <rect x="77" y="725" width="${progressWidth}" height="16" rx="8" fill="url(#score)"/>
+  <text x="384" y="892" fill="#FFDB27" font-size="23" font-weight="bold" text-anchor="middle">${handle}</text>
+</g>
+</svg>`);
+}
+
+async function renderCard({ background, avatar, name, summary, botUsername }) {
+  const overlay = buildOverlay({ name, avatar, summary, botUsername });
+  const layers = [];
+  if (avatar) {
+    const diameter = Math.round(110 * SCALE_X);
+    const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${diameter}" height="${diameter}"><circle cx="${diameter / 2}" cy="${diameter / 2}" r="${diameter / 2}" fill="#FFFFFF"/></svg>`);
+    const avatarLayer = await sharp(avatar)
+      .resize(diameter, diameter, { fit: 'cover' })
+      .composite([{ input: mask, blend: 'dest-in' }])
+      .png()
+      .toBuffer();
+    layers.push({
+      input: avatarLayer,
+      left: Math.round(58 * SCALE_X),
+      top: Math.round(173 * SCALE_Y)
+    });
+  }
+  layers.push({ input: overlay, left: 0, top: 0 });
+  return sharp(background)
+    .resize(WIDTH, HEIGHT, { fit: 'fill' })
+    .composite(layers)
+    .png({ compressionLevel: 6 })
+    .toBuffer();
 }
 
 export function reserveResultsCardRequest(userId, now = Date.now()) {
@@ -415,29 +331,21 @@ export async function buildResultsCard(userId, fallbackUser = null) {
 
   const revision = revisions.get(id) || 0;
   const promise = (async () => {
-    const [summary, name, avatarUri, backgroundUri, fontData] = await Promise.all([
+    const [summary, name, avatar, background] = await Promise.all([
       getResultsSnapshot(id),
       getDisplayName(id, fallbackUser),
-      getAvatarDataUri(id),
-      getBackgroundUri(),
-      getFontData()
+      getAvatar(id),
+      getBackground()
     ]);
     summaryCache.set(id, { summary, expiresAt: Date.now() + CACHE_MS });
-    const image = await renderCard(buildHtml({
-      backgroundUri,
-      fontData,
-      avatarUri,
+    const image = await withRenderSlot(() => renderCard({
+      background,
+      avatar,
       name,
-      summary: {
-        ...summary,
-        recent: summary.recent.length
-          ? summary.recent
-          : [{ title: 'Hali test yechilmagan', correct: 0, total: 1 }]
-      },
-      botUsername: runtime.botUsername || 'Do_u_knowmebot'
+      summary,
+      botUsername: runtime.botUsername
     }));
-    const currentRevision = revisions.get(id) || 0;
-    if (currentRevision === revision) {
+    if ((revisions.get(id) || 0) === revision) {
       cardCache.set(id, { buffer: image, expiresAt: Date.now() + CACHE_MS });
     }
     return image;
