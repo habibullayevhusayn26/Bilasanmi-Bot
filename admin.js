@@ -1,7 +1,11 @@
 const DAY = 24 * 60 * 60 * 1000;
 
 const keyboard = (rows) => ({ inline_keyboard: rows });
-const callbackButton = (text, data) => ({ text, callback_data: data });
+const callbackButton = (text, data, style) => ({
+  text,
+  callback_data: data,
+  ...(style ? { style } : {})
+});
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>]/g, (char) => ({
   '&': '&amp;',
   '<': '&lt;',
@@ -9,16 +13,25 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>]/g, (char) => ({
 }[char]));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createAdminPanel({ telegramApi, users, channels, broadcasts, adminIds, botId }) {
+export function createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds, botId }) {
   const states = new Map();
   let job = null;
-  const menu = keyboard([
-    [callbackButton('📊 Statistika', 'adm:stats')],
-    [callbackButton('📨 Xabar yuborish', 'adm:bc')],
-    [callbackButton('📢 Majburiy obuna', 'adm:ch')]
-  ]);
   const back = keyboard([[callbackButton('⬅️ Orqaga', 'adm:menu')]]);
   const isAdmin = (id) => adminIds.has(String(id));
+
+  function adminKeyboard() {
+    return keyboard([
+      [callbackButton('📊 Statistika', 'admin:stats', 'primary')],
+      [
+        callbackButton('📨 Xabar yuborish', 'admin:broadcast', 'success'),
+        callbackButton('📢 Majburiy obuna', 'admin:subscribe')
+      ],
+      [
+        callbackButton('👥 Foydalanuvchilar', 'admin:users'),
+        callbackButton('❌ Yopish', 'admin:close', 'danger')
+      ]
+    ]);
+  }
 
   async function send(chatId, text, replyMarkup) {
     return telegramApi('sendMessage', {
@@ -48,8 +61,7 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
 
   async function showMenu(query) {
     states.delete(String(query.from.id));
-    const text = '🛠 <b>Admin panel</b>\n\nKerakli bo‘limni tanlang:';
-    return edit(query, text, menu);
+    return edit(query, await statistics(), adminKeyboard());
   }
 
   async function showChannels(query) {
@@ -75,6 +87,7 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
       total,
       blocked,
       today,
+      quizCount,
       week,
       month,
       activeToday,
@@ -86,6 +99,7 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
       users.countDocuments({}),
       users.countDocuments({ blocked: true }),
       users.countDocuments({ firstSeen: { $gte: todayStart } }),
+      quizzes.countDocuments({}),
       users.countDocuments({ firstSeen: { $gte: new Date(now.getTime() - 7 * DAY) } }),
       users.countDocuments({ firstSeen: { $gte: monthStart } }),
       users.countDocuments({ lastSeen: { $gte: todayStart }, blocked: { $ne: true } }),
@@ -117,13 +131,13 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
     ).join('\n');
 
     return [
-      '📊 <b>Bot statistikasi</b>',
+      '🛠 <b>Admin panel</b>',
       '',
-      `👥 Jami userlar: <b>${total}</b>`,
+      `<blockquote>👥 Foydalanuvchilar: <b>${total}</b>\n🆕 Bugun yangi: <b>${today}</b>\n📝 Tuzilgan testlar: <b>${quizCount}</b></blockquote>`,
+      '',
       `✅ Faol: <b>${total - blocked}</b>`,
       `🚫 Botni bloklagan: <b>${blocked}</b>`,
       '',
-      `🆕 Bugun qo‘shilgan: <b>${today}</b>`,
       `📅 7 kunda: <b>${week}</b>`,
       `🗓 30 kunda: <b>${month}</b>`,
       `🔥 Bugun faol bo‘lgan: <b>${activeToday}</b>`,
@@ -139,10 +153,23 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
 
   async function showStats(query) {
     const text = await statistics();
-    return edit(query, text, keyboard([
-      [callbackButton('🔄 Yangilash', 'adm:stats')],
-      [callbackButton('⬅️ Orqaga', 'adm:menu')]
-    ]));
+    return edit(query, text, adminKeyboard());
+  }
+
+  async function sendAdmin(chatId) {
+    return send(chatId, await statistics(), adminKeyboard());
+  }
+
+  async function showUsers(query) {
+    const [total, recentUsers] = await Promise.all([
+      users.countDocuments({}),
+      users.find({}, { projection: { name: 1 } }).sort({ firstSeen: -1 }).limit(20).toArray()
+    ]);
+    const lines = recentUsers.map((user, index) =>
+      `${index + 1}. ${escapeHtml(user.name || 'Foydalanuvchi')} <code>${escapeHtml(user._id)}</code>`
+    );
+    const text = `👥 <b>Foydalanuvchilar (${total})</b>\n\n<blockquote>${lines.join('\n') || 'Hali foydalanuvchilar yo‘q.'}</blockquote>`;
+    return edit(query, text, back);
   }
 
   async function activeCount() {
@@ -351,12 +378,12 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
     const text = message.text || '';
     if (/^\/admin(?:@\w+)?(?:\s|$)/.test(text)) {
       states.delete(adminId);
-      await send(message.chat.id, '🛠 <b>Admin panel</b>\n\nKerakli bo‘limni tanlang:', menu);
+      await sendAdmin(message.chat.id);
       return true;
     }
     if (/^\/cancel(?:@\w+)?(?:\s|$)/.test(text)) {
       states.delete(adminId);
-      await send(message.chat.id, '❌ Bekor qilindi.', menu);
+      await send(message.chat.id, '❌ Bekor qilindi.', adminKeyboard());
       return true;
     }
     const state = states.get(adminId);
@@ -422,12 +449,25 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
       return;
     }
     const adminId = String(query.from.id);
-    const data = query.data || '';
+    const callbackData = query.data || '';
+    const data = ({
+      'admin:stats': 'adm:stats',
+      'admin:broadcast': 'adm:bc',
+      'admin:subscribe': 'adm:ch'
+    })[callbackData] || callbackData;
     try {
       await telegramApi('answerCallbackQuery', {
         callback_query_id: query.id,
         ...(data === 'adm:bc_stop' ? { text: 'To‘xtatilmoqda...' } : {})
       });
+      if (callbackData === 'admin:close') {
+        states.delete(adminId);
+        return telegramApi('deleteMessage', {
+          chat_id: query.message.chat.id,
+          message_id: query.message.message_id
+        });
+      }
+      if (callbackData === 'admin:users') return showUsers(query);
       if (data === 'adm:menu') return showMenu(query);
       if (data === 'adm:cancel') {
         states.delete(adminId);
@@ -494,5 +534,5 @@ export function createAdminPanel({ telegramApi, users, channels, broadcasts, adm
     }
   }
 
-  return { handleAdminMessage, handleAdminCallback };
+  return { handleAdminMessage, handleAdminCallback, sendAdmin };
 }

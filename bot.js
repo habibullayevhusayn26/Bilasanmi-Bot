@@ -446,8 +446,96 @@ function appLink(quizId) {
   return url.toString();
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"]/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;'
+  }[char]));
+}
+
+function startKeyboard(quizId) {
+  if (quizId) {
+    return {
+      inline_keyboard: [[{
+        text: 'Testni yechish',
+        web_app: { url: appLink(quizId) },
+        style: 'primary'
+      }]]
+    };
+  }
+  const musicUrl = new URL(appLink());
+  musicUrl.hash = 'music';
+  return {
+    inline_keyboard: [
+      [{ text: '➕ Yangi test tuzish', web_app: { url: appLink() }, style: 'primary' }],
+      [
+        { text: '📊 Natijalarim', callback_data: 'results' },
+        { text: '♫ Musiqa', web_app: { url: musicUrl.toString() } }
+      ]
+    ]
+  };
+}
+
+async function sendStart(message, user, quizId) {
+  const name = escapeHtml(user.name);
+  const caption = quizId
+    ? `🎄 <b>Meni bilasanmi? · 2027</b>\n\nSalom, <b>${name}</b>!\n\n` +
+      '<blockquote>Do‘stingiz yuborgan testni yechib, natijangizni ko‘ring.</blockquote>'
+    : `🎄 <b>Meni bilasanmi? · 2027</b>\n\nSalom, <b>${name}</b>! Yangi yil muborak 🎄\n\n` +
+      '<blockquote>Test tuz, linkni do‘stlaringga yubor va ular seni qanchalik bilishini ko‘r.</blockquote>';
+  return telegramApi('sendPhoto', {
+    chat_id: message.chat.id,
+    photo: new URL('/images/new-year-2027.png', WEB_APP_URL).toString(),
+    caption,
+    parse_mode: 'HTML',
+    reply_markup: startKeyboard(quizId)
+  });
+}
+
+async function sendResults(callbackQuery) {
+  await telegramApi('answerCallbackQuery', { callback_query_id: callbackQuery.id });
+  const userId = String(callbackQuery.from.id);
+  const [createdCount, friendAttemptsRows, completedCount, created, completed] = await Promise.all([
+    quizzes.countDocuments({ ownerId: userId }),
+    quizzes.aggregate([
+      { $match: { ownerId: userId } },
+      { $project: { attempts: { $size: { $ifNull: ['$results', []] } } } },
+      { $group: { _id: null, total: { $sum: '$attempts' } } }
+    ]).toArray(),
+    quizzes.countDocuments({ 'results.userId': userId }),
+    quizzes.find({ ownerId: userId }, { projection: { title: 1, results: 1 } })
+      .sort({ createdAt: -1 }).limit(10).toArray(),
+    quizzes.find({ 'results.userId': userId }, { projection: { title: 1, questions: 1, results: 1 } })
+      .sort({ createdAt: -1 }).limit(10).toArray()
+  ]);
+  const friendAttempts = friendAttemptsRows[0]?.total || 0;
+  const resultLines = completed.map((quiz) => {
+    const result = quiz.results.find((item) => item.userId === userId);
+    return result
+      ? `• ${escapeHtml(quiz.title)} — <b>${result.score}/${quiz.questions.length}</b>`
+      : '';
+  }).filter(Boolean);
+  const text = [
+    '📊 <b>Natijalaringiz</b>',
+    '',
+    `<blockquote>Siz yaratgan testlar: <b>${createdCount}</b>\nDo‘stlar yechgan: <b>${friendAttempts}</b>\nSiz yechgan testlar: <b>${completedCount}</b></blockquote>`,
+    resultLines.length ? `\n<b>So‘nggi yechgan testlaringiz:</b>\n${resultLines.join('\n')}` : ''
+  ].join('\n');
+  return telegramApi('sendMessage', {
+    chat_id: callbackQuery.message.chat.id,
+    text,
+    parse_mode: 'HTML'
+  });
+}
+
 async function handleTelegramUpdate(update) {
   if (update.callback_query) {
+    if (update.callback_query.data === 'results') {
+      await sendResults(update.callback_query);
+      return;
+    }
     if (adminPanel) await adminPanel.handleAdminCallback(update.callback_query);
     return;
   }
@@ -466,27 +554,18 @@ async function handleTelegramUpdate(update) {
     await telegramApi('sendMessage', {
       chat_id: message.chat.id,
       text: 'Test tuzish yoki do‘stingiz yuborgan testni yechish uchun tugmani bosing.',
-      reply_markup: { inline_keyboard: [[{ text: 'Ilovani ochish', web_app: { url: appLink() } }]] }
+      reply_markup: { inline_keyboard: [[{ text: 'Ilovani ochish', web_app: { url: appLink() }, style: 'primary' }]] }
     });
     return;
   }
-  await telegramApi('sendMessage', {
-    chat_id: message.chat.id,
-    text: start[1] ? 'Do‘stingiz yuborgan test tayyor. Boshlash uchun bosing!' : 'Meni bilasanmi? Test tuzing va do‘stlaringizga yuboring.',
-    reply_markup: {
-      inline_keyboard: [[{
-        text: start[1] ? 'Testni yechish' : 'Test tuzish',
-        web_app: { url: appLink(start[1]) }
-      }]]
-    }
-  });
+  await sendStart(message, user, start[1]);
 }
 
 async function startTelegramBot() {
   const me = await telegramApi('getMe');
   botUsername = me.username;
   botId = me.id;
-  adminPanel = createAdminPanel({ telegramApi, users, channels, broadcasts, adminIds: ADMIN_IDS, botId });
+  adminPanel = createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds: ADMIN_IDS, botId });
   try {
     await telegramApi('setChatMenuButton', {
       menu_button: {

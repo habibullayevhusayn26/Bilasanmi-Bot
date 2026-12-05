@@ -14,6 +14,21 @@ const MUSIC = [
   { id: 'jingle-bell-rock', title: 'Jingle Bell Rock', duration: '2:10', src: 'music/Bobby%20Helms%20Jingle%20Bell%20Rock.m4a' },
   { id: 'hedwigs-song', title: "Hedwig's Song", duration: '5:15', src: 'music/Harry%20Potter%20Hedwig%20s%20Song%20HQ.m4a' }
 ];
+const MUSIC_STORAGE_KEY = 'bilasanmi.music.preferences.v1';
+function loadMusicPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MUSIC_STORAGE_KEY) || 'null');
+    const volume = Number(saved?.volume);
+    return {
+      trackId: MUSIC.some(track => track.id === saved?.trackId) ? saved.trackId : null,
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.65,
+      muted: Boolean(saved?.muted)
+    };
+  } catch (error) {
+    console.warn('Could not load music preferences:', error);
+    return { trackId: null, volume: 0.65, muted: false };
+  }
+}
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app = document.getElementById('app');
 let me, bot, quiz, draft, editing, play, busy = false;
@@ -21,10 +36,18 @@ const startId = new URLSearchParams(location.search).get('quiz') || '';
 const musicToggle = document.getElementById('music-toggle');
 const musicOverlay = document.getElementById('music-overlay');
 const musicTrackList = document.getElementById('music-track-list');
+const musicVolume = document.getElementById('music-volume');
+const musicMute = document.getElementById('music-mute');
+const musicPreferences = loadMusicPreferences();
 const musicAudio = new Audio();
-let activeTrackId = null, playingTrackId = null, audioFailureReported = false;
+let activeTrackId = musicPreferences.trackId, playingTrackId = null, audioFailureReported = false;
 musicAudio.preload = 'none';
-musicAudio.volume = 0.65;
+musicAudio.volume = musicPreferences.volume;
+musicAudio.muted = musicPreferences.muted;
+const savedTrack = MUSIC.find(track => track.id === activeTrackId);
+if (savedTrack) musicAudio.src = savedTrack.src;
+musicVolume.value = String(Math.round(musicPreferences.volume * 100));
+musicMute.textContent = musicPreferences.muted ? 'Ovozni yoqish' : 'O‘chirish';
 
 async function api(action, data = {}) {
   const res = await fetch('api/' + action, {
@@ -40,6 +63,17 @@ async function api(action, data = {}) {
 
 function show(html) { app.innerHTML = html; scrollTo(0, 0); }
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; clearTimeout(t.h); t.h = setTimeout(() => t.textContent = '', 3200); }
+function saveMusicPreferences() {
+  try {
+    localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify({
+      trackId: activeTrackId,
+      volume: musicAudio.volume,
+      muted: musicAudio.muted
+    }));
+  } catch (error) {
+    console.warn('Could not save music preferences:', error);
+  }
+}
 const link = () => `https://t.me/${bot}?start=${quiz.id}`;
 const pct = (s, n) => Math.round(s * 100 / n);
 const back = '<button class="link" data-a="home" style="align-self:flex-start">‹ Bosh sahifa</button>';
@@ -68,6 +102,7 @@ async function selectMusic(id) {
   if (!track) return;
   if (activeTrackId === id && !musicAudio.paused) {
     musicAudio.pause();
+    saveMusicPreferences();
     return;
   }
   if (activeTrackId !== id) {
@@ -75,6 +110,7 @@ async function selectMusic(id) {
     audioFailureReported = false;
     musicAudio.src = track.src;
   }
+  saveMusicPreferences();
   if (musicAudio.ended) musicAudio.currentTime = 0;
   try {
     await musicAudio.play();
@@ -96,20 +132,24 @@ musicTrackList.addEventListener('click', event => {
   const button = event.target.closest('[data-track]');
   if (button) selectMusic(button.dataset.track);
 });
-document.getElementById('music-volume').addEventListener('input', event => {
+musicVolume.addEventListener('input', event => {
   musicAudio.volume = Number(event.target.value) / 100;
+  saveMusicPreferences();
 });
-document.getElementById('music-mute').addEventListener('click', event => {
+musicMute.addEventListener('click', event => {
   musicAudio.muted = !musicAudio.muted;
   event.currentTarget.textContent = musicAudio.muted ? 'Ovozni yoqish' : 'O‘chirish';
+  saveMusicPreferences();
 });
 musicAudio.addEventListener('pause', () => {
   playingTrackId = null;
   renderMusicTracks();
+  saveMusicPreferences();
 });
 musicAudio.addEventListener('ended', () => {
   playingTrackId = null;
   renderMusicTracks();
+  saveMusicPreferences();
 });
 musicAudio.addEventListener('error', () => {
   const track = MUSIC.find(item => item.id === activeTrackId);
@@ -121,6 +161,9 @@ musicAudio.addEventListener('error', () => {
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !musicOverlay.hidden) setMusicPanel(false);
+});
+window.addEventListener('hashchange', () => {
+  if (location.hash === '#music') setMusicPanel(true);
 });
 
 function profile() {
@@ -311,4 +354,4 @@ app.addEventListener('change', e => {
 
 show('<div class="gap"></div><p class="center">Yuklanmoqda… ❄️</p><button class="btn line" data-a="boot">Qayta urinish</button><div class="gap"></div>');
 run(boot);
-selectMusic('hedwigs-song');
+if (location.hash === '#music') setMusicPanel(true);
