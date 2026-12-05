@@ -67,6 +67,13 @@ async function api(action, data = {}) {
 
 function show(html) { app.innerHTML = html; scrollTo(0, 0); }
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; clearTimeout(t.h); t.h = setTimeout(() => t.textContent = '', 3200); }
+function confirmDeleteQuiz(title) {
+  const message = `“${title}” testi va uning barcha natijalari butunlay o‘chiriladi. Davom etasizmi?`;
+  if (tg && typeof tg.showConfirm === 'function') {
+    return new Promise(resolve => tg.showConfirm(message, resolve));
+  }
+  return Promise.resolve(window.confirm(message));
+}
 function saveMusicPreferences() {
   try {
     localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify({
@@ -194,7 +201,12 @@ const screens = {
     <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
     <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
     <h2>Mening testlarim</h2>
-    ${me.quizzes.map(q => `<button class="card row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
+    ${me.quizzes.map(q => `<div class="card row quiz-card">
+      <button class="quiz-open" data-a="open" data-v="${esc(q.id)}">
+        <span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b aria-hidden="true">›</b>
+      </button>
+      <button class="quiz-delete" type="button" data-a="deleteQuiz" data-v="${esc(q.id)}" aria-label="Testni o‘chirish: ${esc(q.title)}">🗑️</button>
+    </div>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
     <div class="gap"></div>${tree()}`);
   },
   list() {
@@ -300,6 +312,15 @@ const actions = {
   boot, home, list: screens.list, share: screens.share, rating: screens.rating,
   new() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
   open: openQuiz,
+  async deleteQuiz(id) {
+    const target = me.quizzes.find(item => item.id === id);
+    if (!target) return toast('Test topilmadi');
+    if (!await confirmDeleteQuiz(target.title)) return;
+    await api('delete', { id });
+    me.quizzes = me.quizzes.filter(item => item.id !== id);
+    screens.home();
+    toast('Test va uning natijalari o‘chirildi');
+  },
   add() {
     if (quiz.questions.length >= MAX) return toast(`Testda ${MAX} tadan ko‘p savol bo‘lishi mumkin emas.`);
     openForm(null);

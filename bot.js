@@ -321,6 +321,14 @@ async function handleApi(action, body, user) {
     };
   }
 
+  if (action === 'delete') {
+    const id = String(body.id || '');
+    if (!id) throw new HttpError(400, 'O‘chiriladigan test IDsi ko‘rsatilmagan.');
+    const deleted = await quizzes.deleteOne({ _id: id, ownerId: user.id });
+    if (!deleted.deletedCount) throw new HttpError(404, 'Test topilmadi.');
+    return { deleted: true, ...botInfo() };
+  }
+
   if (action === 'save') {
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     if (!title || title.length > 50) throw new HttpError(400, 'Test nomi 1–50 belgidan iborat bo‘lsin.');

@@ -39,6 +39,12 @@ h1{font-size:27px;line-height:1.2}h2{font-size:19px;margin-top:6px}
 .profile-avatar .profile-fallback[hidden]{display:none}
 .card{background:#EEF6F9;color:#12303D;border-radius:20px;padding:17px;box-shadow:0 8px 20px #0003}
 .card .muted{color:#46636F}
+.quiz-card{gap:10px;padding:10px 12px 10px 16px}
+.quiz-open{display:flex;flex:1;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:8px 0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.quiz-open>span{min-width:0;overflow-wrap:anywhere}
+.quiz-delete{flex:none;width:42px;height:42px;border:1px solid #F3B1A8;border-radius:14px;background:#FDE8E6;color:#B42318;font-size:18px;cursor:pointer}
+.quiz-delete:hover{background:#FAD4CF}
+.quiz-delete:focus-visible{outline:3px solid #FFD27A;outline-offset:3px}
 .hero{background:linear-gradient(145deg,#3A6E87,#2A556A);border:1px solid #ffffff22;border-radius:28px;padding:20px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 28px #0004}
 .hero.center{position:relative;overflow:hidden;border:1px solid #C5F1FF;background:linear-gradient(145deg,#477A91,#264E62 60%,#1F4051);box-shadow:inset 0 1px 0 #ffffff66,0 0 0 2px #8CDFFF22,0 0 22px #8DDFFF66,0 12px 28px #0005}
 .hero.center:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse at 0 0,#E6FBFF33,transparent 38%),radial-gradient(ellipse at 100% 100%,#A6E8FF22,transparent 42%)}
