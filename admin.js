@@ -176,27 +176,19 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
     return users.countDocuments({ blocked: { $ne: true } });
   }
 
-  function parseButtons(text) {
-    const rows = [];
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
-      const row = [];
-      for (const item of line.split('|')) {
-        const separator = item.indexOf(' - ');
-        if (separator < 0) throw new Error(`Noto‘g‘ri format: "${item.trim()}"`);
-        const label = item.slice(0, separator).trim();
-        const url = item.slice(separator + 3).trim();
-        if (!label || label.length > 64) throw new Error('Tugma matni 1–64 belgidan iborat bo‘lsin.');
-        if (!/^(https?:\/\/|tg:\/\/)/i.test(url)) {
-          throw new Error('Havola http(s):// yoki tg:// bilan boshlanishi kerak.');
-        }
-        row.push({ text: label, url });
-      }
-      if (row.length > 8) throw new Error('Bir qatorda 8 tadan ko‘p tugma bo‘lmasin.');
-      rows.push(row);
+  function parseButtonUrl(value) {
+    const url = String(value || '').trim();
+    if (url.length > 2048 || !/^(https?:\/\/|tg:\/\/)/i.test(url)) {
+      throw new Error('Havola http(s):// yoki tg:// bilan boshlanishi kerak.');
     }
-    if (!rows.length || rows.length > 8) throw new Error('1–8 qator tugma kiriting.');
-    return { inline_keyboard: rows };
+    if (/^https?:\/\//i.test(url)) {
+      try {
+        if (!new URL(url).hostname) throw new Error();
+      } catch {
+        throw new Error('Havola noto‘g‘ri. To‘liq https:// yoki http:// manzilini yuboring.');
+      }
+    }
+    return url;
   }
 
   async function sendPreview(message, state) {
@@ -209,11 +201,13 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
     });
     const count = await activeCount();
     const rows = [
-      [callbackButton(`✅ Yuborish (${count} ta user)`, 'adm:bc_go')],
+      [
+        callbackButton(`✅ Tasdiqlash (${count} ta user)`, 'adm:bc_go', 'success'),
+        callbackButton('❌ Bekor qilish', 'adm:cancel', 'danger')
+      ],
       [callbackButton(draft.markup ? '✏️ Tugmalarni o‘zgartirish' : '🔘 Inline tugma qo‘shish', 'adm:bc_btn')]
     ];
     if (draft.markup) rows.push([callbackButton('🗑 Tugmalarni olib tashlash', 'adm:bc_nobtn')]);
-    rows.push([callbackButton('❌ Bekor qilish', 'adm:cancel')]);
     return send(message.chat.id, '👆 Xabar shunday ko‘rinadi. Davom etamizmi?', keyboard(rows));
   }
 
@@ -399,19 +393,35 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
       await sendPreview(message, state);
       return true;
     }
-    if (state.step === 'broadcast_buttons') {
-      if (!message.text) {
-        await send(message.chat.id, '❌ Tugmalarni matn ko‘rinishida yuboring.');
+    if (state.step === 'broadcast_button_text') {
+      const text = (message.text || '').trim();
+      if (!text || text.length > 64) {
+        await send(message.chat.id, '❌ Tugma nomi 1–64 belgidan iborat bo‘lsin. Qaytadan yuboring.');
         return true;
       }
+      state.button = { text };
+      state.step = 'broadcast_button_url';
+      await send(message.chat.id, '🔗 Endi shu tugma uchun havolani yuboring.', keyboard([
+        [callbackButton('❌ Bekor qilish', 'adm:cancel', 'danger')]
+      ]));
+      return true;
+    }
+    if (state.step === 'broadcast_button_url') {
       try {
-        state.draft.markup = parseButtons(message.text);
+        state.button.url = parseButtonUrl(message.text);
       } catch (error) {
-        await send(message.chat.id, `❌ ${escapeHtml(error.message)}\nQaytadan yuboring yoki /cancel.`);
+        await send(message.chat.id, `❌ ${escapeHtml(error.message)} Qaytadan yuboring.`);
         return true;
       }
-      state.step = 'broadcast_preview';
-      await sendPreview(message, state);
+      state.step = 'broadcast_button_color';
+      await send(message.chat.id, '🎨 Tugma rangini tanlang:', keyboard([
+        [
+          callbackButton('🔵 Ko‘k', 'adm:bc_color:primary', 'primary'),
+          callbackButton('🟢 Yashil', 'adm:bc_color:success', 'success'),
+          callbackButton('🔴 Qizil', 'adm:bc_color:danger', 'danger')
+        ],
+        [callbackButton('❌ Bekor qilish', 'adm:cancel', 'danger')]
+      ]));
       return true;
     }
     if (state.step === 'channel_add') {
@@ -505,19 +515,72 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
         if (!state?.draft) return send(query.message.chat.id, 'Xabar topilmadi. /admin ni qayta bosing.');
         if (data === 'adm:bc_nobtn') {
           state.draft.markup = null;
+          state.step = 'broadcast_preview';
           return sendPreview(query.message, state);
         }
-        state.step = 'broadcast_buttons';
+        state.draft.markup = null;
+        state.button = null;
+        state.step = 'broadcast_button_text';
         return send(
           query.message.chat.id,
-          '🔘 Inline tugmalarni yuboring.\nFormat: <code>Tugma matni - https://link</code>\n' +
-            'Har qator yangi qator; bir qatordagi tugmalarni | bilan ajrating.',
-          keyboard([[callbackButton('❌ Bekor qilish', 'adm:cancel')]])
+          '🔘 Yangi tugma uchun avval nomini yuboring. Har bir tugma alohida qatorda chiqadi (ko‘pi bilan 8 ta).',
+          keyboard([[callbackButton('❌ Bekor qilish', 'adm:cancel', 'danger')]])
         );
+      }
+      if (data.startsWith('adm:bc_color:')) {
+        const state = states.get(adminId);
+        const style = data.slice('adm:bc_color:'.length);
+        if (!state?.draft || state.step !== 'broadcast_button_color' || !state.button) {
+          return send(query.message.chat.id, 'Tugma yaratish holati topilmadi. /admin ni qayta bosing.');
+        }
+        if (!['primary', 'success', 'danger'].includes(style)) {
+          return send(query.message.chat.id, '❌ Tugma rangi noto‘g‘ri.');
+        }
+        state.draft.markup ||= { inline_keyboard: [] };
+        state.draft.markup.inline_keyboard.push([{
+          text: state.button.text,
+          url: state.button.url,
+          style
+        }]);
+        state.button = null;
+        state.step = 'broadcast_button_more';
+        const actions = [
+          callbackButton('➕ Yana tugma qo‘shish', 'adm:bc_add', 'primary')
+        ];
+        if (state.draft.markup.inline_keyboard.length >= 8) actions.length = 0;
+        actions.push(callbackButton('✅ Tugmalarni tugatish', 'adm:bc_finish', 'success'));
+        return send(query.message.chat.id, '✅ Tugma qo‘shildi. Yana tugma qo‘shasizmi?', keyboard([
+          actions,
+          [callbackButton('❌ Bekor qilish', 'adm:cancel', 'danger')]
+        ]));
+      }
+      if (data === 'adm:bc_add') {
+        const state = states.get(adminId);
+        if (!state?.draft || state.step !== 'broadcast_button_more') {
+          return send(query.message.chat.id, 'Tugma yaratish holati topilmadi. /admin ni qayta bosing.');
+        }
+        state.button = null;
+        state.step = 'broadcast_button_text';
+        return send(
+          query.message.chat.id,
+          '➕ Yangi tugma nomini yuboring.',
+          keyboard([[callbackButton('❌ Bekor qilish', 'adm:cancel', 'danger')]])
+        );
+      }
+      if (data === 'adm:bc_finish') {
+        const state = states.get(adminId);
+        if (!state?.draft || state.step !== 'broadcast_button_more') {
+          return send(query.message.chat.id, 'Tugma yaratish holati topilmadi. /admin ni qayta bosing.');
+        }
+        state.step = 'broadcast_preview';
+        return sendPreview(query.message, state);
       }
       if (data === 'adm:bc_go') {
         const state = states.get(adminId);
         if (!state?.draft) return send(query.message.chat.id, 'Xabar topilmadi. /admin ni qayta bosing.');
+        if (state.step !== 'broadcast_preview') {
+          return send(query.message.chat.id, 'Avval xabar sozlamalarini yakunlang.');
+        }
         if (job) return send(query.message.chat.id, '⏳ Boshqa yuborish jarayoni ketyapti.');
         states.delete(adminId);
         runBroadcast(query.message.chat.id, state.draft)
