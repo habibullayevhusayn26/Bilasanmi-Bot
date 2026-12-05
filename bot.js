@@ -214,6 +214,34 @@ function botInfo() {
   return { bot: botUsername };
 }
 
+function escapeTelegramHtml(value) {
+  return String(value ?? '').replace(/[&<>]/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;'
+  }[char]));
+}
+
+async function notifyQuizOwner(quiz, user, score) {
+  const text = [
+    '🔔 <b>Testingiz yechildi!</b>',
+    '',
+    `👤 <b>${escapeTelegramHtml(user.name)}</b> testingizni yechdi.`,
+    `📝 Test: <b>${escapeTelegramHtml(quiz.title)}</b>`,
+    `📊 Natija: <b>${score}/${quiz.questions.length}</b>`
+  ].join('\n');
+
+  try {
+    await telegramApi('sendMessage', {
+      chat_id: quiz.ownerId,
+      text,
+      parse_mode: 'HTML'
+    });
+  } catch (error) {
+    console.error(`Quiz owner notification failed for quiz ${quiz._id}:`, error.message);
+  }
+}
+
 async function registerUser(user) {
   const now = new Date();
   await users.updateOne(
@@ -372,6 +400,7 @@ async function handleApi(action, body, user) {
       if (!latest.published) throw new HttpError(404, 'E’lon qilingan test topilmadi.');
       throw new HttpError(409, 'Javob saqlanmadi. Qayta urinib ko‘ring.');
     }
+    await notifyQuizOwner(quiz, user, score);
     return { score, total: quiz.questions.length, ...botInfo() };
   }
 
