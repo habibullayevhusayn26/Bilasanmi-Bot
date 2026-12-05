@@ -5,10 +5,15 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(circle
 #lights{position:fixed;top:0;left:0;width:100%;height:26px;display:flex;justify-content:space-around;border-top:2px solid #7FA6B8;z-index:4;pointer-events:none}
 #lights i{width:9px;height:14px;border-radius:50%;margin-top:3px;background:var(--c);box-shadow:0 0 12px 3px var(--c);animation:blink 1.8s infinite;animation-delay:var(--d)}
 @keyframes blink{50%{opacity:.35;box-shadow:none}}
-main{position:relative;max-width:440px;margin:0 auto;padding:108px 18px 20px;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:10px;animation:in .3s}
+main{position:relative;max-width:440px;margin:0 auto;padding:48px 18px 20px;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:10px;animation:in .3s}
 @keyframes in{from{opacity:0;transform:translateY(10px)}}
 h1{font-size:27px;line-height:1.2}h2{font-size:19px;margin-top:6px}
 .muted{color:#B9D3DF;font-size:14px}.center{text-align:center}
+.profile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+.profile-avatar{width:54px;height:54px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#BFE6F7;color:#12303D;border:2px solid #FFD27A;font-size:22px;font-weight:900}
+.profile-avatar img{width:100%;height:100%;object-fit:cover}
+.profile-avatar .profile-fallback{display:grid;place-items:center;width:100%;height:100%}
+.profile-avatar .profile-fallback[hidden]{display:none}
 .card{background:#EEF6F9;color:#12303D;border-radius:20px;padding:17px;box-shadow:0 8px 20px #0003}
 .card .muted{color:#46636F}
 .hero{background:linear-gradient(145deg,#3A6E87,#2A556A);border:1px solid #ffffff22;border-radius:28px;padding:20px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 28px #0004}
@@ -35,5 +40,5 @@ button.row{cursor:pointer}
 .corner{position:fixed;pointer-events:none;z-index:3;height:auto}
 #toast{position:fixed;left:16px;right:16px;top:34px;max-width:408px;margin:auto;background:#fff;color:#12303D;border-radius:16px;padding:14px;box-shadow:0 10px 30px #0006;z-index:9;font-weight:700}
 #toast:empty{display:none}
-@media(max-height:650px){main{padding:82px 18px 14px;gap:8px}.hero{padding:15px 16px;gap:8px}.btn{padding:10px}.tree{width:88px}}
+@media(max-height:650px){main{padding:40px 18px 14px;gap:8px}.profile-avatar{width:46px;height:46px;font-size:20px}.hero{padding:15px 16px;gap:8px}.btn{padding:10px}.tree{width:88px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}#snow{display:none}}

@@ -33,9 +33,20 @@ const link = () => `https://t.me/${bot}?start=${quiz.id}`;
 const pct = (s, n) => Math.round(s * 100 / n);
 const back = '<button class="link" data-a="home" style="align-self:flex-start">‹ Bosh sahifa</button>';
 
+function profile() {
+  const photo = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.photo_url;
+  const initial = Array.from(me.name.trim())[0] || 'D';
+  return `<div class="profile">
+    <b>${esc(me.name)}</b>
+    <div class="profile-avatar">${photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : ''}
+      <span class="profile-fallback" ${photo ? 'hidden' : ''}>${esc(initial)}</span></div>
+    ${NEW_YEAR ? '<span class="muted">Yangi yil muborak 🎄</span>' : ''}
+  </div>`;
+}
+
 const screens = {
   home() {
-    show(`<div class="muted"><b>Salom, ${esc(me.name)}!</b> ${NEW_YEAR ? 'Yangi yil muborak 🎄' : ''}</div>
+    show(`${profile()}
     <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
     <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
     <h2>Mening testlarim</h2>
@@ -197,6 +208,11 @@ async function run(fn, value) {
 }
 
 app.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) run(actions[b.dataset.a], b.dataset.v); });
+app.addEventListener('error', e => {
+  if (!e.target.matches('.profile-avatar img')) return;
+  e.target.hidden = true;
+  e.target.nextElementSibling.hidden = false;
+}, true);
 app.addEventListener('change', e => {
   if (e.target.id !== 'title') return;
   quiz.title = e.target.value.trim() || 'Meni bilasanmi?';
