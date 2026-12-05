@@ -1,5 +1,4 @@
 const MIN = 5, MAX = 15;
-const READY_TESTS = window.QUIZ_TEMPLATES;
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#1F4051'); tg.setBackgroundColor('#1F4051'); } catch (e) {} }
 
@@ -9,7 +8,10 @@ const READY = [
   ['Orzuimdagi shahar?', ['Istanbul','Dubay','Tokio','Parij']],
   ['Qaysi faslni yoqtiraman?', ['Qish','Bahor','Yoz','Kuz']],
   ['Bo‘sh vaqtimda nima qilaman?', ['Uxlayman','Kitob o‘qiyman','Sport','Telefon']],
-  ['Yangi yilda nima xohlayman?', ['Sayohat','Telefon','Sog‘liq','Mashina']]
+  ['Yangi yilda nima xohlayman?', ['Sayohat','Telefon','Sog‘liq','Mashina']],
+  ...window.QUIZ_TEMPLATES.flatMap(template =>
+    template.questions.map(({ text, options }) => [text, options])
+  )
 ];
 const HEDWIGS_SONG_ID = 'hedwigs-song';
 const MUSIC = [
@@ -195,15 +197,6 @@ const screens = {
     ${me.quizzes.map(q => `<button class="card row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
     <div class="gap"></div>${tree()}`);
   },
-  templates() {
-    show(`${back}
-    <h1>Tayyor testlardan tanlang</h1>
-    <p class="muted">Mavzuni tanlang, so‘ng har bir savol uchun to‘g‘ri javobni belgilang.</p>
-    <button class="btn line" data-a="blank">+ Bo‘sh test yaratish</button>
-    ${READY_TESTS.map((template, index) => `<button class="card row" data-a="template" data-v="${index}">
-      <span><b>${esc(template.emoji)} ${esc(template.title)}</b><br><span class="muted">${template.questions.length} ta savol</span></span><b>›</b>
-    </button>`).join('')}`);
-  },
   list() {
     const n = quiz.questions.length, locked = quiz.results.length > 0;
     const unanswered = quiz.questions.some(question => !hasCorrectAnswer(question));
@@ -305,21 +298,7 @@ function openForm(i) {
 
 const actions = {
   boot, home, list: screens.list, share: screens.share, rating: screens.rating,
-  new() { screens.templates(); },
-  blank() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
-  async template(index) {
-    const template = READY_TESTS[Number(index)];
-    if (!template) return toast('Tayyor test topilmadi');
-    quiz = {
-      id: null,
-      title: template.title,
-      questions: template.questions.map(({ text, options }) => ({ text, options: [...options], right: null })),
-      results: [],
-      published: false
-    };
-    await store(quiz.questions);
-    screens.list();
-  },
+  new() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
   open: openQuiz,
   add() {
     if (quiz.questions.length >= MAX) return toast(`Testda ${MAX} tadan ko‘p savol bo‘lishi mumkin emas.`);
@@ -332,7 +311,7 @@ const actions = {
     const pool = READY.filter(r => !used.includes(r[0]));
     if (!pool.length) return toast('Tayyor savollar tugadi');
     const [text, options] = pool[Math.floor(Math.random() * pool.length)];
-    draft = { text, options: [...options], right: 0 }; screens.form();
+    draft = { text, options: [...options], right: null }; screens.form();
   },
   async saveq() {
     const text = document.getElementById('q').value.trim();
