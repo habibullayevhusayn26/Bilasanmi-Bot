@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MongoClient } from 'mongodb';
+import { createAdminPanel } from './admin.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -32,6 +33,10 @@ const BOT_POLLING = process.env.BOT_POLLING !== 'false';
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_AUTH_AGE_SECONDS = 24 * 60 * 60;
 const MIN_QUESTIONS = 5;
+const ADMIN_IDS = new Set((process.env.ADMIN_IDS || '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => /^\d+$/.test(id)));
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
@@ -50,9 +55,10 @@ const STATIC_FILES = new Map([
 ]);
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, channels = undefined) {
     super(message);
     this.status = status;
+    this.channels = channels;
   }
 }
 
@@ -144,7 +150,14 @@ function authenticate(initData) {
 
 let mongoClient;
 let quizzes;
+let users;
+let channels;
+let broadcasts;
 let botUsername = '';
+let botId;
+let adminPanel;
+const adminStates = new Map();
+let broadcastJob = null;
 
 function ownerQuiz(quiz) {
   return {
@@ -188,6 +201,39 @@ function cleanQuestions(value) {
 
 function botInfo() {
   return { bot: botUsername };
+}
+
+async function registerUser(user) {
+  const now = new Date();
+  await users.updateOne(
+    { _id: user.id },
+    { $set: { name: user.name, lastSeen: now, blocked: false }, $setOnInsert: { firstSeen: now } },
+    { upsert: true }
+  );
+}
+
+async function requireChannelMembership(user) {
+  const required = await channels.find({}).toArray();
+  const missing = [];
+  for (const channel of required) {
+    let member;
+    try {
+      member = await telegramApi('getChatMember', {
+        chat_id: channel._id,
+        user_id: Number(user.id)
+      });
+    } catch (error) {
+      console.error(`Subscription check failed for channel ${channel._id}:`, error.message);
+      throw new HttpError(503, 'Kanal obunasini tekshirib bo‘lmadi. Keyinroq urinib ko‘ring.');
+    }
+    if (!['creator', 'administrator', 'member'].includes(member.status) &&
+        !(member.status === 'restricted' && member.is_member)) {
+      missing.push({ title: channel.title, url: channel.link });
+    }
+  }
+  if (missing.length) {
+    throw new HttpError(403, 'Ilovadan foydalanish uchun kanallarga obuna bo‘ling.', missing);
+  }
 }
 
 async function handleApi(action, body, user) {
@@ -348,6 +394,8 @@ const server = createServer(async (request, response) => {
     }
     const body = await readJson(request);
     const user = authenticate(request.headers['x-init-data']);
+    await registerUser(user);
+    await requireChannelMembership(user);
     const result = await handleApi(url.pathname.slice('/api/'.length), body, user);
     return sendJson(response, 200, result);
   } catch (error) {
@@ -355,7 +403,11 @@ const server = createServer(async (request, response) => {
       response.destroy(error);
       return;
     }
-    if (error instanceof HttpError) return sendJson(response, error.status, { error: error.message });
+    if (error instanceof HttpError) {
+      const payload = { error: error.message };
+      if (error.channels) payload.channels = error.channels;
+      return sendJson(response, error.status, payload);
+    }
     console.error('Request failed:', error);
     return sendJson(response, 500, { error: 'Serverda ichki xatolik yuz berdi.' });
   }
@@ -369,7 +421,10 @@ async function telegramApi(method, payload = {}) {
   });
   const result = await response.json();
   if (!response.ok || !result.ok) {
-    throw new Error(`Telegram ${method} failed: ${result.description || response.statusText}`);
+    const error = new Error(`Telegram ${method} failed: ${result.description || response.statusText}`);
+    error.errorCode = result.error_code;
+    error.parameters = result.parameters || {};
+    throw error;
   }
   return result.result;
 }
@@ -381,8 +436,20 @@ function appLink(quizId) {
 }
 
 async function handleTelegramUpdate(update) {
+  if (update.callback_query) {
+    if (adminPanel) await adminPanel.handleAdminCallback(update.callback_query);
+    return;
+  }
   const message = update.message;
-  if (!message?.chat?.id || !message.from || typeof message.text !== 'string') return;
+  if (!message?.chat?.id || !message.from) return;
+  if (message.chat.type !== 'private') return;
+  const user = {
+    id: String(message.from.id),
+    name: [message.from.first_name, message.from.last_name].filter(Boolean).join(' ') || 'Do‘st'
+  };
+  await registerUser(user);
+  if (adminPanel && await adminPanel.handleAdminMessage(message)) return;
+  if (typeof message.text !== 'string') return;
   const start = message.text.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/);
   if (!start) {
     await telegramApi('sendMessage', {
@@ -407,6 +474,8 @@ async function handleTelegramUpdate(update) {
 async function startTelegramBot() {
   const me = await telegramApi('getMe');
   botUsername = me.username;
+  botId = me.id;
+  adminPanel = createAdminPanel({ telegramApi, users, channels, broadcasts, adminIds: ADMIN_IDS, botId });
   try {
     await telegramApi('setChatMenuButton', {
       menu_button: {
@@ -425,7 +494,7 @@ async function startTelegramBot() {
       const updates = await telegramApi('getUpdates', {
         offset,
         timeout: 30,
-        allowed_updates: ['message']
+        allowed_updates: ['message', 'callback_query']
       });
       for (const update of updates) {
         offset = update.update_id + 1;
@@ -449,7 +518,15 @@ async function start() {
     await mongoClient.connect();
     const database = mongoClient.db(MONGODB_DB);
     quizzes = database.collection('quizzes');
-    await quizzes.createIndex({ ownerId: 1, createdAt: -1 });
+    users = database.collection('users');
+    channels = database.collection('required_channels');
+    broadcasts = database.collection('broadcasts');
+    await Promise.all([
+      quizzes.createIndex({ ownerId: 1, createdAt: -1 }),
+      users.createIndex({ firstSeen: 1 }),
+      users.createIndex({ lastSeen: 1, blocked: 1 }),
+      broadcasts.createIndex({ createdAt: -1 })
+    ]);
   } catch (error) {
     await mongoClient.close();
     throw new Error(`MongoDB connection failed: ${error.message}`);
@@ -464,6 +541,7 @@ async function start() {
     throw error;
   }
   console.log(`Web app server listening on port ${PORT}.`);
+  if (!ADMIN_IDS.size) console.warn('Admin panel disabled: add Telegram numeric IDs to ADMIN_IDS in .env.');
   if (BOT_POLLING) {
     startTelegramBot().catch((error) => {
       console.error('Telegram bot startup failed:', error);
