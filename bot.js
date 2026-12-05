@@ -18,6 +18,7 @@ import {
   applyPremiumEmojiToPayload,
   applyPremiumEmojiToReplyMarkup
 } from './services/telegramEmojis.js';
+import { registerUser as registerNewUser } from './services/userRegistration.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -262,12 +263,7 @@ async function notifyQuizOwner(quiz, user, score) {
 }
 
 async function registerUser(user) {
-  const now = new Date();
-  await users.updateOne(
-    { _id: user.id },
-    { $set: { name: user.name, lastSeen: now, blocked: false }, $setOnInsert: { firstSeen: now } },
-    { upsert: true }
-  );
+  return registerNewUser(user, { users, telegramApi, adminIds: ADMIN_IDS });
 }
 
 async function requireChannelMembership(user) {

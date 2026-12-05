@@ -11,4 +11,6 @@ npm install
 npm start
 ```
 
+`ADMIN_IDS` qiymatiga adminlarning Telegram raqamli IDlarini vergul bilan ajratib yozing. Yangi foydalanuvchi birinchi marta ro‘yxatdan o‘tganda adminlarga uning ismi va jami obunachilar soni yuboriladi.
+
 Testlar: `npm test`.
