@@ -8,9 +8,12 @@
 
 ```sh
 npm install
-npx puppeteer browsers install chrome
 npm start
 ```
+
+`npm install` build bosqichida Puppeteer uchun Chrome’ni avtomatik o‘rnatadi. Render’da Build Command `npm install`, Start Command esa `npm start` bo‘lsin. Agar build’da lifecycle scriptlar o‘chirilgan bo‘lsa, Build Command’ni `npm install && npx puppeteer browsers install chrome` qilib belgilang.
+
+Serverda Chrome oldindan o‘rnatilgan bo‘lsa, uning yo‘lini `PUPPETEER_EXECUTABLE_PATH` muhit o‘zgaruvchisida ko‘rsating.
 
 Linux serverda Chromium ishga tushishi uchun tizim kutubxonalari ham kerak bo‘ladi. Debian/Ubuntu’da:
 

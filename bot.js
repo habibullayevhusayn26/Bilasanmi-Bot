@@ -694,7 +694,11 @@ async function startTelegramBot() {
   try {
     await initializeResultsCardBrowser();
   } catch (error) {
-    console.error('Could not start the results-card browser; image requests will use text fallback:', error.message);
+    console.error(
+      'Could not start the results-card browser. Install Chrome with `npx puppeteer browsers install chrome` ' +
+      'and the required Linux libraries; image requests will use text fallback:',
+      error.message
+    );
   }
   adminPanel = createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds: ADMIN_IDS, botId });
   try {

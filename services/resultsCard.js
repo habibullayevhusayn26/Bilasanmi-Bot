@@ -108,7 +108,8 @@ async function getBrowser() {
   if (!browserPromise) {
     const launch = runtime.launchBrowser || (() => puppeteer.launch({
       headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
     }));
     browserPromise = Promise.resolve().then(launch).then((instance) => {
       browser = instance;
@@ -461,12 +462,14 @@ export async function sendResultsWithFallback({
   sendPhoto,
   sendText
 }) {
+  let stage = 'card rendering';
   try {
     const image = await buildCard(userId);
+    stage = 'Telegram photo upload';
     await sendPhoto(image, RESULTS_CAPTION);
     return 'photo';
   } catch (error) {
-    console.error('Could not send results image; falling back to text:', error);
+    console.error(`Results image failed during ${stage}; falling back to text:`, error);
     await sendText(await getText(userId));
     return 'text';
   }

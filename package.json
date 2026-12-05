@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node bot.js",
-    "test": "node --test"
+    "test": "node --test",
+    "postinstall": "puppeteer browsers install chrome"
   },
   "engines": {
     "node": ">=20"
