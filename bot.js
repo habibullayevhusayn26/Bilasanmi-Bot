@@ -58,6 +58,7 @@ const STATIC_FILES = new Map([
   ['/css/style.css', path.join(ROOT, 'css', 'style.css')],
   ['/js/app.js', path.join(ROOT, 'js', 'app.js')],
   ['/js/holiday.js', path.join(ROOT, 'js', 'holiday.js')],
+  ['/images/banner.png', path.join(ROOT, 'images', 'banner.png')],
   ['/images/new-year-2027.png', path.join(ROOT, 'images', 'new-year-2027.png')],
   ['/images/corner-top-left.png', path.join(ROOT, 'images', 'corner-top-left.png')],
   ['/images/corner-bottom-right.png', path.join(ROOT, 'images', 'corner-bottom-right.png')],
@@ -518,7 +519,7 @@ async function sendStart(message, user, quizId) {
       '<blockquote>Test tuz, linkni do‘stlaringga yubor va ular seni qanchalik bilishini ko‘r.</blockquote>';
   return telegramApi('sendPhoto', {
     chat_id: message.chat.id,
-    photo: new URL('/images/new-year-2027.png', WEB_APP_URL).toString(),
+    photo: new URL('/images/banner.png', WEB_APP_URL).toString(),
     caption,
     parse_mode: 'HTML',
     reply_markup: startKeyboard(quizId)
