@@ -5,7 +5,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MongoClient } from 'mongodb';
 import { createAdminPanel } from './admin.js';
-import { renderResultsImage } from './stats-image.js';
+import {
+  buildResultsCard,
+  closeResultsCardBrowser,
+  configureResultsCard,
+  getResultsText,
+  initializeResultsCardBrowser,
+  invalidateResultsCardCache,
+  reserveResultsCardRequest,
+  sendResultsWithFallback
+} from './services/resultsCard.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -173,6 +182,7 @@ let botId;
 let adminPanel;
 const adminStates = new Map();
 let broadcastJob = null;
+let shuttingDown = false;
 
 function ownerQuiz(quiz) {
   return {
@@ -324,8 +334,14 @@ async function handleApi(action, body, user) {
   if (action === 'delete') {
     const id = String(body.id || '');
     if (!id) throw new HttpError(400, 'O‘chiriladigan test IDsi ko‘rsatilmagan.');
+    const quiz = await quizzes.findOne(
+      { _id: id, ownerId: user.id },
+      { projection: { results: 1 } }
+    );
+    if (!quiz) throw new HttpError(404, 'Test topilmadi.');
     const deleted = await quizzes.deleteOne({ _id: id, ownerId: user.id });
     if (!deleted.deletedCount) throw new HttpError(404, 'Test topilmadi.');
+    invalidateResultsCardCache(user.id, ...(quiz.results || []).map((result) => result.userId));
     return { deleted: true, ...botInfo() };
   }
 
@@ -365,6 +381,7 @@ async function handleApi(action, body, user) {
       updatedAt: new Date()
     };
     await quizzes.insertOne(quiz);
+    invalidateResultsCardCache(user.id);
     return { ...ownerQuiz(quiz), ...botInfo() };
   }
 
@@ -414,7 +431,15 @@ async function handleApi(action, body, user) {
     const submitted = await quizzes.updateOne(
       { _id: id, ownerId: { $ne: user.id }, published: true, 'results.userId': { $ne: user.id } },
       {
-        $push: { results: { userId: user.id, name: user.name, answers: body.answers, score } },
+        $push: {
+          results: {
+            userId: user.id,
+            name: user.name,
+            answers: body.answers,
+            score,
+            completedAt: new Date()
+          }
+        },
         $set: { updatedAt: new Date() }
       }
     );
@@ -426,6 +451,11 @@ async function handleApi(action, body, user) {
       if (!latest.published) throw new HttpError(404, 'E’lon qilingan test topilmadi.');
       throw new HttpError(409, 'Javob saqlanmadi. Qayta urinib ko‘ring.');
     }
+    invalidateResultsCardCache(
+      user.id,
+      quiz.ownerId,
+      ...(quiz.results || []).map((result) => result.userId)
+    );
     await notifyQuizOwner(quiz, user, score);
     return { score, total: quiz.questions.length, ...botInfo() };
   }
@@ -501,12 +531,12 @@ async function telegramApi(method, payload = {}) {
   });
 }
 
-async function telegramPhoto(chatId, image, caption) {
+async function telegramPhoto(chatId, image, caption, replyMarkup) {
   const form = new FormData();
   form.append('chat_id', String(chatId));
   form.append('photo', new Blob([image], { type: 'image/png' }), 'natijalar.png');
   form.append('caption', caption);
-  form.append('parse_mode', 'HTML');
+  if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
   return telegramRequest('sendPhoto', { method: 'POST', body: form });
 }
 
@@ -565,8 +595,19 @@ async function sendStart(message, user, quizId) {
 }
 
 async function sendResults(callbackQuery) {
+  const userId = String(callbackQuery.from.id);
+  const retryAfter = reserveResultsCardRequest(userId);
+  if (retryAfter) {
+    await telegramApi('answerCallbackQuery', {
+      callback_query_id: callbackQuery.id,
+      text: `Natijalar yaqinda yuborildi. ${retryAfter} soniyadan keyin qayta urinib ko‘ring.`,
+      show_alert: true
+    });
+    return;
+  }
   await telegramApi('answerCallbackQuery', { callback_query_id: callbackQuery.id });
   const chatId = callbackQuery.message.chat.id;
+  const replyMarkup = callbackQuery.message.reply_markup;
   let statusMessage;
   try {
     statusMessage = await telegramApi('sendMessage', {
@@ -583,62 +624,24 @@ async function sendResults(callbackQuery) {
   refreshUploadAction();
   const actionTimer = setInterval(refreshUploadAction, 4000);
   try {
-    const userId = String(callbackQuery.from.id);
-    const [createdCount, friendAttemptsRows, completedCount, completed] = await Promise.all([
-      quizzes.countDocuments({ ownerId: userId }),
-      quizzes.aggregate([
-        { $match: { ownerId: userId } },
-        { $project: { attempts: { $size: { $ifNull: ['$results', []] } } } },
-        { $group: { _id: null, total: { $sum: '$attempts' } } }
-      ]).toArray(),
-      quizzes.countDocuments({ 'results.userId': userId }),
-      quizzes.find({ 'results.userId': userId }, { projection: { title: 1, questions: 1, results: 1 } })
-        .sort({ createdAt: -1 }).limit(10).toArray()
-    ]);
-    const friendAttempts = friendAttemptsRows[0]?.total || 0;
-    const resultLines = completed.map((quiz) => {
-      const result = quiz.results.find((item) => item.userId === userId);
-      return result
-        ? `• ${escapeHtml(quiz.title)} — <b>${result.score}/${quiz.questions.length}</b>`
-        : '';
-    }).filter(Boolean);
-    const recent = completed.map((quiz) => {
-      const result = quiz.results.find((item) => item.userId === userId);
-      return result
-        ? { title: quiz.title, score: result.score, total: quiz.questions.length }
-        : null;
-    }).filter(Boolean);
-    const text = [
-      '📊 <b>Natijalaringiz</b>',
-      '',
-      `<blockquote>Siz yaratgan testlar: <b>${createdCount}</b>\nDo‘stlar yechgan: <b>${friendAttempts}</b>\nSiz yechgan testlar: <b>${completedCount}</b></blockquote>`,
-      resultLines.length ? `\n<b>So‘nggi yechgan testlaringiz:</b>\n${resultLines.join('\n')}` : ''
-    ].join('\n');
-    const name = [callbackQuery.from.first_name, callbackQuery.from.last_name].filter(Boolean).join(' ') || 'Do‘st';
-    try {
-      const image = await renderResultsImage({
-        name,
-        createdCount,
-        friendAttempts,
-        completedCount,
-        recent,
-        botUsername
-      });
-      const caption = `📊 <b>Natijalaringiz</b> — ${escapeHtml(name)}`;
-      await telegramPhoto(chatId, image, caption);
-    } catch (error) {
-      console.error('Could not send results image; falling back to text:', error);
-      await telegramApi('sendMessage', {
+    await sendResultsWithFallback({
+      userId,
+      buildCard: () => buildResultsCard(userId, callbackQuery.from),
+      getText: () => getResultsText(userId),
+      sendPhoto: (image, caption) => telegramPhoto(chatId, image, caption, replyMarkup),
+      sendText: (text) => telegramApi('sendMessage', {
         chat_id: chatId,
         text,
-        parse_mode: 'HTML'
-      });
-    }
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup
+      })
+    });
   } catch (error) {
     console.error('Could not prepare results:', error);
     await telegramApi('sendMessage', {
       chat_id: chatId,
-      text: 'Natijalaringizni tayyorlashda xatolik yuz berdi. Keyinroq qayta urinib ko‘ring.'
+      text: 'Natijalaringizni tayyorlashda xatolik yuz berdi. Keyinroq qayta urinib ko‘ring.',
+      reply_markup: replyMarkup
     });
   } finally {
     clearInterval(actionTimer);
@@ -687,6 +690,12 @@ async function startTelegramBot() {
   const me = await telegramApi('getMe');
   botUsername = me.username;
   botId = me.id;
+  configureResultsCard({ quizzes, telegramApi, botToken: BOT_TOKEN, botUsername });
+  try {
+    await initializeResultsCardBrowser();
+  } catch (error) {
+    console.error('Could not start the results-card browser; image requests will use text fallback:', error.message);
+  }
   adminPanel = createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds: ADMIN_IDS, botId });
   try {
     await telegramApi('setChatMenuButton', {
@@ -701,7 +710,7 @@ async function startTelegramBot() {
   }
   console.log(`Telegram bot @${botUsername} connected; long polling is active.`);
   let offset = 0;
-  while (true) {
+  while (!shuttingDown) {
     try {
       const updates = await telegramApi('getUpdates', {
         offset,
@@ -709,6 +718,7 @@ async function startTelegramBot() {
         allowed_updates: ['message', 'callback_query']
       });
       for (const update of updates) {
+        if (shuttingDown) break;
         offset = update.update_id + 1;
         try {
           await handleTelegramUpdate(update);
@@ -723,6 +733,28 @@ async function startTelegramBot() {
   }
 }
 
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Shutting down (${signal}).`);
+  const closeServer = new Promise((resolve) => {
+    if (!server.listening) return resolve();
+    server.close(resolve);
+  });
+  const cleanup = [
+    closeServer,
+    closeResultsCardBrowser(),
+    mongoClient ? mongoClient.close() : Promise.resolve()
+  ];
+  const results = await Promise.allSettled(cleanup);
+  for (const result of results) {
+    if (result.status === 'rejected') console.error('Shutdown cleanup failed:', result.reason);
+  }
+}
+
+process.once('SIGINT', () => { void shutdown('SIGINT'); });
+process.once('SIGTERM', () => { void shutdown('SIGTERM'); });
+
 async function start() {
   requireConfiguration();
   mongoClient = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
@@ -735,6 +767,7 @@ async function start() {
     broadcasts = database.collection('broadcasts');
     await Promise.all([
       quizzes.createIndex({ ownerId: 1, createdAt: -1 }),
+      quizzes.createIndex({ 'results.userId': 1 }),
       users.createIndex({ firstSeen: 1 }),
       users.createIndex({ lastSeen: 1, blocked: 1 }),
       broadcasts.createIndex({ createdAt: -1 })
@@ -757,10 +790,7 @@ async function start() {
   if (BOT_POLLING) {
     startTelegramBot().catch((error) => {
       console.error('Telegram bot startup failed:', error);
-      server.close(async () => {
-        await mongoClient.close();
-        process.exit(1);
-      });
+      shutdown('Telegram startup failure').finally(() => { process.exitCode = 1; });
     });
   } else {
     console.log('Telegram polling is disabled (BOT_POLLING=false).');
