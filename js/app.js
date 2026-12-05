@@ -10,10 +10,21 @@ const READY = [
   ['Bo‘sh vaqtimda nima qilaman?', ['Uxlayman','Kitob o‘qiyman','Sport','Telefon']],
   ['Yangi yilda nima xohlayman?', ['Sayohat','Telefon','Sog‘liq','Mashina']]
 ];
+const MUSIC = [
+  { id: 'jingle-bell-rock', title: 'Jingle Bell Rock', duration: '2:10', src: 'music/Bobby%20Helms%20Jingle%20Bell%20Rock.m4a' },
+  { id: 'hedwigs-song', title: "Hedwig's Song", duration: '5:15', src: 'music/Harry%20Potter%20Hedwig%20s%20Song%20HQ.m4a' }
+];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app = document.getElementById('app');
 let me, bot, quiz, draft, editing, play, busy = false;
 const startId = new URLSearchParams(location.search).get('quiz') || '';
+const musicToggle = document.getElementById('music-toggle');
+const musicOverlay = document.getElementById('music-overlay');
+const musicTrackList = document.getElementById('music-track-list');
+const musicAudio = new Audio();
+let activeTrackId = null, playingTrackId = null, audioFailureReported = false;
+musicAudio.preload = 'none';
+musicAudio.volume = 0.65;
 
 async function api(action, data = {}) {
   const res = await fetch('api/' + action, {
@@ -32,6 +43,85 @@ function toast(msg) { const t = document.getElementById('toast'); t.textContent 
 const link = () => `https://t.me/${bot}?start=${quiz.id}`;
 const pct = (s, n) => Math.round(s * 100 / n);
 const back = '<button class="link" data-a="home" style="align-self:flex-start">‹ Bosh sahifa</button>';
+
+function renderMusicTracks() {
+  musicTrackList.innerHTML = MUSIC.map(track => {
+    const isPlaying = playingTrackId === track.id;
+    return `<button class="music-track" type="button" data-track="${track.id}" aria-pressed="${activeTrackId === track.id}">
+      <span class="music-track-icon" aria-hidden="true">${isPlaying ? 'Ⅱ' : '▶'}</span>
+      <span class="music-track-title">${esc(track.title)}</span>
+      <span class="music-track-duration">${track.duration}</span>
+    </button>`;
+  }).join('');
+}
+
+function setMusicPanel(open) {
+  musicOverlay.hidden = !open;
+  document.body.classList.toggle('music-open', open);
+  musicToggle.setAttribute('aria-expanded', String(open));
+  if (open) document.getElementById('music-close').focus();
+  else musicToggle.focus();
+}
+
+async function selectMusic(id) {
+  const track = MUSIC.find(item => item.id === id);
+  if (!track) return;
+  if (activeTrackId === id && !musicAudio.paused) {
+    musicAudio.pause();
+    return;
+  }
+  if (activeTrackId !== id) {
+    activeTrackId = id;
+    audioFailureReported = false;
+    musicAudio.src = track.src;
+  }
+  if (musicAudio.ended) musicAudio.currentTime = 0;
+  try {
+    await musicAudio.play();
+    playingTrackId = id;
+    renderMusicTracks();
+  } catch (error) {
+    if (error.name === 'NotAllowedError') toast('Musiqani ijro etish uchun qayta bosing');
+    else if (!audioFailureReported) toast(`${track.title} musiqasini ijro etib bo‘lmadi.`);
+  }
+}
+
+renderMusicTracks();
+musicToggle.addEventListener('click', () => setMusicPanel(true));
+document.getElementById('music-close').addEventListener('click', () => setMusicPanel(false));
+musicOverlay.addEventListener('click', event => {
+  if (event.target === musicOverlay) setMusicPanel(false);
+});
+musicTrackList.addEventListener('click', event => {
+  const button = event.target.closest('[data-track]');
+  if (button) selectMusic(button.dataset.track);
+});
+document.getElementById('music-volume').addEventListener('input', event => {
+  musicAudio.volume = Number(event.target.value) / 100;
+});
+document.getElementById('music-mute').addEventListener('click', event => {
+  musicAudio.muted = !musicAudio.muted;
+  event.currentTarget.textContent = musicAudio.muted ? 'Ovozni yoqish' : 'O‘chirish';
+});
+musicAudio.addEventListener('pause', () => {
+  playingTrackId = null;
+  renderMusicTracks();
+});
+musicAudio.addEventListener('ended', () => {
+  playingTrackId = null;
+  renderMusicTracks();
+});
+musicAudio.addEventListener('error', () => {
+  const track = MUSIC.find(item => item.id === activeTrackId);
+  if (!track) return;
+  audioFailureReported = true;
+  playingTrackId = null;
+  renderMusicTracks();
+  toast(`${track.title} musiqasini yuklab yoki ijro etib bo‘lmadi.`);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !musicOverlay.hidden) setMusicPanel(false);
+});
 
 function profile() {
   const photo = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.photo_url;

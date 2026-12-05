@@ -41,7 +41,9 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  '.png': 'image/png'
+  '.png': 'image/png',
+  '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg'
 };
 const STATIC_FILES = new Map([
   ['/', path.join(ROOT, 'index.html')],
@@ -51,7 +53,9 @@ const STATIC_FILES = new Map([
   ['/js/holiday.js', path.join(ROOT, 'js', 'holiday.js')],
   ['/images/new-year-2027.png', path.join(ROOT, 'images', 'new-year-2027.png')],
   ['/images/corner-top-left.png', path.join(ROOT, 'images', 'corner-top-left.png')],
-  ['/images/corner-bottom-right.png', path.join(ROOT, 'images', 'corner-bottom-right.png')]
+  ['/images/corner-bottom-right.png', path.join(ROOT, 'images', 'corner-bottom-right.png')],
+  ['/music/Bobby%20Helms%20Jingle%20Bell%20Rock.m4a', path.join(ROOT, 'music', 'Bobby Helms Jingle Bell Rock.m4a')],
+  ['/music/Harry%20Potter%20Hedwig%20s%20Song%20HQ.m4a', path.join(ROOT, 'music', 'Harry Potter Hedwig s Song HQ.m4a')]
 ]);
 
 class HttpError extends Error {
