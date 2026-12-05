@@ -13,6 +13,6 @@ npm start
 
 `ADMIN_IDS` qiymatiga adminlarning Telegram raqamli IDlarini vergul bilan ajratib yozing. Yangi foydalanuvchi birinchi marta ro‘yxatdan o‘tganda adminlarga uning ismi va jami obunachilar soni yuboriladi.
 
-Bot profili qisqa tavsifi Uzbek, rus, ingliz, turk, arab, qirg‘iz, qozoq va fors tillarida avtomatik sozlanadi. Telegram foydalanuvchining interfeys tiliga mos tavsifni ko‘rsatadi; boshqa tillar uchun Uzbekcha standart matn ishlatiladi.
+Bot profili nomi va qisqa tavsifi o‘zbek, rus, ingliz, turk, arab, qirg‘iz, qozoq va fors tillarida avtomatik sozlanadi. Telegram foydalanuvchining interfeys tiliga mos matnni ko‘rsatadi; boshqa tillar uchun o‘zbekcha standart matn ishlatiladi.
 
 Testlar: `npm test`.
