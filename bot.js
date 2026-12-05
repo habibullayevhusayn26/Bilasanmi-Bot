@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MongoClient } from 'mongodb';
 import { createAdminPanel } from './admin.js';
+import { renderResultsImage } from './stats-image.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -480,12 +481,8 @@ const server = createServer(async (request, response) => {
   }
 });
 
-async function telegramApi(method, payload = {}) {
-  const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
+async function telegramRequest(method, options) {
+  const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, options);
   const result = await response.json();
   if (!response.ok || !result.ok) {
     const error = new Error(`Telegram ${method} failed: ${result.description || response.statusText}`);
@@ -494,6 +491,23 @@ async function telegramApi(method, payload = {}) {
     throw error;
   }
   return result.result;
+}
+
+async function telegramApi(method, payload = {}) {
+  return telegramRequest(method, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+}
+
+async function telegramPhoto(chatId, image, caption) {
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append('photo', new Blob([image], { type: 'image/png' }), 'natijalar.png');
+  form.append('caption', caption);
+  form.append('parse_mode', 'HTML');
+  return telegramRequest('sendPhoto', { method: 'POST', body: form });
 }
 
 function appLink(quizId) {
@@ -553,7 +567,7 @@ async function sendStart(message, user, quizId) {
 async function sendResults(callbackQuery) {
   await telegramApi('answerCallbackQuery', { callback_query_id: callbackQuery.id });
   const userId = String(callbackQuery.from.id);
-  const [createdCount, friendAttemptsRows, completedCount, created, completed] = await Promise.all([
+  const [createdCount, friendAttemptsRows, completedCount, completed] = await Promise.all([
     quizzes.countDocuments({ ownerId: userId }),
     quizzes.aggregate([
       { $match: { ownerId: userId } },
@@ -561,8 +575,6 @@ async function sendResults(callbackQuery) {
       { $group: { _id: null, total: { $sum: '$attempts' } } }
     ]).toArray(),
     quizzes.countDocuments({ 'results.userId': userId }),
-    quizzes.find({ ownerId: userId }, { projection: { title: 1, results: 1 } })
-      .sort({ createdAt: -1 }).limit(10).toArray(),
     quizzes.find({ 'results.userId': userId }, { projection: { title: 1, questions: 1, results: 1 } })
       .sort({ createdAt: -1 }).limit(10).toArray()
   ]);
@@ -573,17 +585,38 @@ async function sendResults(callbackQuery) {
       ? `• ${escapeHtml(quiz.title)} — <b>${result.score}/${quiz.questions.length}</b>`
       : '';
   }).filter(Boolean);
+  const recent = completed.map((quiz) => {
+    const result = quiz.results.find((item) => item.userId === userId);
+    return result
+      ? { title: quiz.title, score: result.score, total: quiz.questions.length }
+      : null;
+  }).filter(Boolean);
   const text = [
     '📊 <b>Natijalaringiz</b>',
     '',
     `<blockquote>Siz yaratgan testlar: <b>${createdCount}</b>\nDo‘stlar yechgan: <b>${friendAttempts}</b>\nSiz yechgan testlar: <b>${completedCount}</b></blockquote>`,
     resultLines.length ? `\n<b>So‘nggi yechgan testlaringiz:</b>\n${resultLines.join('\n')}` : ''
   ].join('\n');
-  return telegramApi('sendMessage', {
-    chat_id: callbackQuery.message.chat.id,
-    text,
-    parse_mode: 'HTML'
-  });
+  try {
+    const name = [callbackQuery.from.first_name, callbackQuery.from.last_name].filter(Boolean).join(' ') || 'Do‘st';
+    const image = await renderResultsImage({
+      name,
+      createdCount,
+      friendAttempts,
+      completedCount,
+      recent,
+      botUsername
+    });
+    const caption = `📊 <b>Natijalaringiz</b> — ${escapeHtml(name)}`;
+    return await telegramPhoto(callbackQuery.message.chat.id, image, caption);
+  } catch (error) {
+    console.error('Could not send results image; falling back to text:', error);
+    return telegramApi('sendMessage', {
+      chat_id: callbackQuery.message.chat.id,
+      text,
+      parse_mode: 'HTML'
+    });
+  }
 }
 
 async function handleTelegramUpdate(update) {
