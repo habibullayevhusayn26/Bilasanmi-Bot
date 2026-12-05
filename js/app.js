@@ -201,12 +201,7 @@ const screens = {
     <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
     <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
     <h2>Mening testlarim</h2>
-    ${me.quizzes.map(q => `<div class="card row quiz-card">
-      <button class="quiz-open" data-a="open" data-v="${esc(q.id)}">
-        <span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b aria-hidden="true">›</b>
-      </button>
-      <button class="quiz-delete" type="button" data-a="deleteQuiz" data-v="${esc(q.id)}" aria-label="Testni o‘chirish: ${esc(q.title)}">🗑️</button>
-    </div>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
+    ${me.quizzes.map(q => `<button class="card row quiz-row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
     <div class="gap"></div>${tree()}`);
   },
   list() {
@@ -222,7 +217,8 @@ const screens = {
     <div class="gap"></div>${n < 3 ? tree() : ''}
     ${locked || n >= MAX ? '' : '<button class="btn line" data-a="add">+ Savol qo‘shish</button>'}
     ${quiz.published ? '<button class="btn" data-a="share">Linkni ulashish</button><button class="btn line" data-a="rating">Natijalar</button>'
-      : `<button class="btn" data-a="publish" ${canPublish ? '' : 'disabled'}>Testni e’lon qilish</button>`}`);
+      : `<button class="btn" data-a="publish" ${canPublish ? '' : 'disabled'}>Testni e’lon qilish</button>`}
+    ${quiz.id ? `<button class="btn danger" data-a="deleteQuiz" data-v="${esc(quiz.id)}">🗑️ Testni o‘chirish</button>` : ''}`);
   },
   form() {
     show(`<button class="link" data-a="list" style="align-self:flex-start">‹ Orqaga</button>
@@ -267,7 +263,8 @@ const screens = {
     const n = quiz.questions.length;
     show(`${back}<h1>Kim seni yaxshi biladi?</h1><div class="muted">${quiz.results.length} do‘st yechdi</div>
     ${quiz.results.map((r, i) => `<button class="card row" data-a="answers" data-v="${i}" ${i ? '' : 'style="background:#FFD27A"'}><b>${i + 1}. ${esc(r.name)}</b><b>${pct(r.score, n)}% ›</b></button>`).join('') || '<p class="muted">Hali hech kim yechmadi. Linkni yubor!</p>'}
-    <div class="gap"></div>${tree()}<button class="btn" data-a="share">Do‘st taklif qilish</button><button class="btn line" data-a="list">Savollarni ko‘rish</button>`);
+    <div class="gap"></div>${tree()}<button class="btn" data-a="share">Do‘st taklif qilish</button><button class="btn line" data-a="list">Savollarni ko‘rish</button>
+    ${quiz.id ? `<button class="btn danger" data-a="deleteQuiz" data-v="${esc(quiz.id)}">🗑️ Testni o‘chirish</button>` : ''}`);
   },
   answers(i) {
     const r = quiz.results[i];
@@ -313,11 +310,12 @@ const actions = {
   new() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
   open: openQuiz,
   async deleteQuiz(id) {
-    const target = me.quizzes.find(item => item.id === id);
+    const target = me.quizzes.find(item => item.id === id) || (quiz && quiz.id === id ? quiz : null);
     if (!target) return toast('Test topilmadi');
     if (!await confirmDeleteQuiz(target.title)) return;
     await api('delete', { id });
     me.quizzes = me.quizzes.filter(item => item.id !== id);
+    quiz = null;
     screens.home();
     toast('Test va uning natijalari o‘chirildi');
   },

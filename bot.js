@@ -258,23 +258,22 @@ async function registerUser(user) {
 
 async function requireChannelMembership(user) {
   const required = await channels.find({}).toArray();
-  const missing = [];
-  for (const channel of required) {
-    let member;
+  const memberships = await Promise.all(required.map(async (channel) => {
     try {
-      member = await telegramApi('getChatMember', {
+      const member = await telegramApi('getChatMember', {
         chat_id: channel._id,
         user_id: Number(user.id)
       });
+      return { channel, member };
     } catch (error) {
       console.error(`Subscription check failed for channel ${channel._id}:`, error.message);
       throw new HttpError(503, 'Kanal obunasini tekshirib bo‘lmadi. Keyinroq urinib ko‘ring.');
     }
-    if (!['creator', 'administrator', 'member'].includes(member.status) &&
-        !(member.status === 'restricted' && member.is_member)) {
-      missing.push({ title: channel.title, url: channel.link });
-    }
-  }
+  }));
+  const missing = memberships
+    .filter(({ member }) => !['creator', 'administrator', 'member'].includes(member.status) &&
+      !(member.status === 'restricted' && member.is_member))
+    .map(({ channel }) => ({ title: channel.title, url: channel.link }));
   if (missing.length) {
     throw new HttpError(403, 'Ilovadan foydalanish uchun kanallarga obuna bo‘ling.', missing);
   }
