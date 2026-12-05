@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyPremiumEmojiMarkup,
-  applyPremiumEmojiToPayload
+  applyPremiumEmojiToPayload,
+  applyPremiumEmojiToReplyMarkup
 } from '../services/telegramEmojis.js';
 
 test('converts supplied emoji IDs to Telegram HTML markup', () => {
@@ -23,8 +24,37 @@ test('adds HTML parse mode to supported message fields only', () => {
 
   assert.equal(payload.parse_mode, 'HTML');
   assert.match(payload.text, /<tg-emoji emoji-id="5431577498364158238">📊<\/tg-emoji>/);
-  assert.equal(payload.reply_markup, keyboard);
+  assert.notEqual(payload.reply_markup, keyboard);
+  assert.deepEqual(payload.reply_markup.inline_keyboard[0][0], {
+    text: 'Results',
+    callback_data: 'results',
+    icon_custom_emoji_id: '5431577498364158238'
+  });
   assert.equal(keyboard.inline_keyboard[0][0].text, '📊 Results');
+});
+
+test('converts only the first mapped emoji in each inline button', () => {
+  const keyboard = {
+    inline_keyboard: [[
+      { text: '📨 📢 Xabarlar', callback_data: 'messages' },
+      { text: '✅', callback_data: 'done' },
+      { text: '📊 Statistika', callback_data: 'stats', icon_custom_emoji_id: 'existing-id' },
+      { text: '📅 Sana', callback_data: 'date' }
+    ]]
+  };
+  const converted = applyPremiumEmojiToReplyMarkup(keyboard);
+
+  assert.deepEqual(converted.inline_keyboard[0], [
+    {
+      text: '📢 Xabarlar',
+      callback_data: 'messages',
+      icon_custom_emoji_id: '5406631276042002796'
+    },
+    { text: '✅', callback_data: 'done' },
+    { text: '📊 Statistika', callback_data: 'stats', icon_custom_emoji_id: 'existing-id' },
+    { text: '📅 Sana', callback_data: 'date' }
+  ]);
+  assert.equal(keyboard.inline_keyboard[0][0].text, '📨 📢 Xabarlar');
 });
 
 test('leaves unmapped emoji and non-HTML payloads unchanged', () => {

@@ -37,6 +37,13 @@ const emojiPattern = new RegExp(
     .join('|'),
   'gu'
 );
+const inlineButtonEmojiPattern = new RegExp(
+  [...PREMIUM_EMOJI_IDS.keys()]
+    .sort((left, right) => right.length - left.length)
+    .map(escapeRegex)
+    .join('|'),
+  'u'
+);
 
 export function applyPremiumEmojiMarkup(text) {
   return String(text ?? '').replace(emojiPattern, (emoji) =>
@@ -44,15 +51,45 @@ export function applyPremiumEmojiMarkup(text) {
   );
 }
 
+export function applyPremiumEmojiToReplyMarkup(replyMarkup) {
+  if (!Array.isArray(replyMarkup?.inline_keyboard)) return replyMarkup;
+
+  let changed = false;
+  const inlineKeyboard = replyMarkup.inline_keyboard.map((row) =>
+    row.map((button) => {
+      if (typeof button?.text !== 'string' || button.icon_custom_emoji_id) return button;
+
+      const match = inlineButtonEmojiPattern.exec(button.text);
+      if (!match) return button;
+
+      const text = button.text.replace(match[0], '').trim();
+      if (!text) return button;
+
+      changed = true;
+      return {
+        ...button,
+        text,
+        icon_custom_emoji_id: PREMIUM_EMOJI_IDS.get(match[0])
+      };
+    })
+  );
+
+  return changed ? { ...replyMarkup, inline_keyboard: inlineKeyboard } : replyMarkup;
+}
+
 export function applyPremiumEmojiToPayload(method, payload) {
+  const replyMarkup = applyPremiumEmojiToReplyMarkup(payload?.reply_markup);
+  const payloadWithEmojiButtons = replyMarkup === payload?.reply_markup
+    ? payload
+    : { ...payload, reply_markup: replyMarkup };
   const field = method === 'sendPhoto' ? 'caption' : 'text';
   if (!['sendMessage', 'editMessageText', 'sendPhoto'].includes(method) ||
-      typeof payload?.[field] !== 'string' ||
-      (payload.parse_mode && payload.parse_mode !== 'HTML')) {
-    return payload;
+      typeof payloadWithEmojiButtons?.[field] !== 'string' ||
+      (payloadWithEmojiButtons.parse_mode && payloadWithEmojiButtons.parse_mode !== 'HTML')) {
+    return payloadWithEmojiButtons;
   }
-  const text = applyPremiumEmojiMarkup(payload[field]);
-  return text === payload[field]
-    ? payload
-    : { ...payload, [field]: text, parse_mode: 'HTML' };
+  const text = applyPremiumEmojiMarkup(payloadWithEmojiButtons[field]);
+  return text === payloadWithEmojiButtons[field]
+    ? payloadWithEmojiButtons
+    : { ...payloadWithEmojiButtons, [field]: text, parse_mode: 'HTML' };
 }

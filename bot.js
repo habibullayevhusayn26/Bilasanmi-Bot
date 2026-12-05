@@ -15,7 +15,8 @@ import {
 } from './services/resultsCard.js';
 import {
   applyPremiumEmojiMarkup,
-  applyPremiumEmojiToPayload
+  applyPremiumEmojiToPayload,
+  applyPremiumEmojiToReplyMarkup
 } from './services/telegramEmojis.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -540,7 +541,9 @@ async function telegramPhoto(chatId, image, caption, replyMarkup) {
   form.append('photo', new Blob([image], { type: 'image/png' }), 'natijalar.png');
   form.append('caption', applyPremiumEmojiMarkup(caption));
   form.append('parse_mode', 'HTML');
-  if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
+  if (replyMarkup) {
+    form.append('reply_markup', JSON.stringify(applyPremiumEmojiToReplyMarkup(replyMarkup)));
+  }
   return telegramRequest('sendPhoto', { method: 'POST', body: form });
 }
 
