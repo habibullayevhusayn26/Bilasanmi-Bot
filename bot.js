@@ -23,6 +23,7 @@ import {
   setLocalizedBotNames,
   setLocalizedBotShortDescriptions
 } from './services/botDescriptions.js';
+import { createSubscriberNotifier } from './services/subscriberNotifications.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -188,6 +189,7 @@ let broadcasts;
 let botUsername = '';
 let botId;
 let adminPanel;
+let subscriberNotifier;
 const adminStates = new Map();
 let broadcastJob = null;
 let shuttingDown = false;
@@ -267,7 +269,10 @@ async function notifyQuizOwner(quiz, user, score) {
 }
 
 async function registerUser(user) {
-  return registerNewUser(user, { users, telegramApi, adminIds: ADMIN_IDS });
+  return registerNewUser(user, {
+    users,
+    onNewSubscriber: (newUser) => subscriberNotifier.enqueue(newUser)
+  });
 }
 
 async function requireChannelMembership(user) {
@@ -770,6 +775,11 @@ async function start() {
     users = database.collection('users');
     channels = database.collection('required_channels');
     broadcasts = database.collection('broadcasts');
+    subscriberNotifier = createSubscriberNotifier({
+      users,
+      telegramApi,
+      adminIds: ADMIN_IDS
+    });
     await Promise.all([
       quizzes.createIndex({ ownerId: 1, createdAt: -1 }),
       quizzes.createIndex({ 'results.userId': 1 }),
