@@ -566,56 +566,89 @@ async function sendStart(message, user, quizId) {
 
 async function sendResults(callbackQuery) {
   await telegramApi('answerCallbackQuery', { callback_query_id: callbackQuery.id });
-  const userId = String(callbackQuery.from.id);
-  const [createdCount, friendAttemptsRows, completedCount, completed] = await Promise.all([
-    quizzes.countDocuments({ ownerId: userId }),
-    quizzes.aggregate([
-      { $match: { ownerId: userId } },
-      { $project: { attempts: { $size: { $ifNull: ['$results', []] } } } },
-      { $group: { _id: null, total: { $sum: '$attempts' } } }
-    ]).toArray(),
-    quizzes.countDocuments({ 'results.userId': userId }),
-    quizzes.find({ 'results.userId': userId }, { projection: { title: 1, questions: 1, results: 1 } })
-      .sort({ createdAt: -1 }).limit(10).toArray()
-  ]);
-  const friendAttempts = friendAttemptsRows[0]?.total || 0;
-  const resultLines = completed.map((quiz) => {
-    const result = quiz.results.find((item) => item.userId === userId);
-    return result
-      ? `• ${escapeHtml(quiz.title)} — <b>${result.score}/${quiz.questions.length}</b>`
-      : '';
-  }).filter(Boolean);
-  const recent = completed.map((quiz) => {
-    const result = quiz.results.find((item) => item.userId === userId);
-    return result
-      ? { title: quiz.title, score: result.score, total: quiz.questions.length }
-      : null;
-  }).filter(Boolean);
-  const text = [
-    '📊 <b>Natijalaringiz</b>',
-    '',
-    `<blockquote>Siz yaratgan testlar: <b>${createdCount}</b>\nDo‘stlar yechgan: <b>${friendAttempts}</b>\nSiz yechgan testlar: <b>${completedCount}</b></blockquote>`,
-    resultLines.length ? `\n<b>So‘nggi yechgan testlaringiz:</b>\n${resultLines.join('\n')}` : ''
-  ].join('\n');
+  const chatId = callbackQuery.message.chat.id;
+  let statusMessage;
   try {
-    const name = [callbackQuery.from.first_name, callbackQuery.from.last_name].filter(Boolean).join(' ') || 'Do‘st';
-    const image = await renderResultsImage({
-      name,
-      createdCount,
-      friendAttempts,
-      completedCount,
-      recent,
-      botUsername
+    statusMessage = await telegramApi('sendMessage', {
+      chat_id: chatId,
+      text: '⏳ Natijangiz tayyorlanmoqda...'
     });
-    const caption = `📊 <b>Natijalaringiz</b> — ${escapeHtml(name)}`;
-    return await telegramPhoto(callbackQuery.message.chat.id, image, caption);
   } catch (error) {
-    console.error('Could not send results image; falling back to text:', error);
-    return telegramApi('sendMessage', {
-      chat_id: callbackQuery.message.chat.id,
-      text,
-      parse_mode: 'HTML'
+    console.error('Could not send results progress message:', error.message);
+  }
+  const refreshUploadAction = () => {
+    telegramApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' })
+      .catch((error) => console.error('Could not refresh results upload animation:', error.message));
+  };
+  refreshUploadAction();
+  const actionTimer = setInterval(refreshUploadAction, 4000);
+  try {
+    const userId = String(callbackQuery.from.id);
+    const [createdCount, friendAttemptsRows, completedCount, completed] = await Promise.all([
+      quizzes.countDocuments({ ownerId: userId }),
+      quizzes.aggregate([
+        { $match: { ownerId: userId } },
+        { $project: { attempts: { $size: { $ifNull: ['$results', []] } } } },
+        { $group: { _id: null, total: { $sum: '$attempts' } } }
+      ]).toArray(),
+      quizzes.countDocuments({ 'results.userId': userId }),
+      quizzes.find({ 'results.userId': userId }, { projection: { title: 1, questions: 1, results: 1 } })
+        .sort({ createdAt: -1 }).limit(10).toArray()
+    ]);
+    const friendAttempts = friendAttemptsRows[0]?.total || 0;
+    const resultLines = completed.map((quiz) => {
+      const result = quiz.results.find((item) => item.userId === userId);
+      return result
+        ? `• ${escapeHtml(quiz.title)} — <b>${result.score}/${quiz.questions.length}</b>`
+        : '';
+    }).filter(Boolean);
+    const recent = completed.map((quiz) => {
+      const result = quiz.results.find((item) => item.userId === userId);
+      return result
+        ? { title: quiz.title, score: result.score, total: quiz.questions.length }
+        : null;
+    }).filter(Boolean);
+    const text = [
+      '📊 <b>Natijalaringiz</b>',
+      '',
+      `<blockquote>Siz yaratgan testlar: <b>${createdCount}</b>\nDo‘stlar yechgan: <b>${friendAttempts}</b>\nSiz yechgan testlar: <b>${completedCount}</b></blockquote>`,
+      resultLines.length ? `\n<b>So‘nggi yechgan testlaringiz:</b>\n${resultLines.join('\n')}` : ''
+    ].join('\n');
+    const name = [callbackQuery.from.first_name, callbackQuery.from.last_name].filter(Boolean).join(' ') || 'Do‘st';
+    try {
+      const image = await renderResultsImage({
+        name,
+        createdCount,
+        friendAttempts,
+        completedCount,
+        recent,
+        botUsername
+      });
+      const caption = `📊 <b>Natijalaringiz</b> — ${escapeHtml(name)}`;
+      await telegramPhoto(chatId, image, caption);
+    } catch (error) {
+      console.error('Could not send results image; falling back to text:', error);
+      await telegramApi('sendMessage', {
+        chat_id: chatId,
+        text,
+        parse_mode: 'HTML'
+      });
+    }
+  } catch (error) {
+    console.error('Could not prepare results:', error);
+    await telegramApi('sendMessage', {
+      chat_id: chatId,
+      text: 'Natijalaringizni tayyorlashda xatolik yuz berdi. Keyinroq qayta urinib ko‘ring.'
     });
+  } finally {
+    clearInterval(actionTimer);
+    if (statusMessage?.message_id) {
+      try {
+        await telegramApi('deleteMessage', { chat_id: chatId, message_id: statusMessage.message_id });
+      } catch (error) {
+        console.error('Could not remove results progress message:', error.message);
+      }
+    }
   }
 }
 

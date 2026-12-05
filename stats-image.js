@@ -23,6 +23,33 @@ function truncate(value, length) {
   return text.length > length ? `${text.slice(0, length - 1).join('')}…` : text.join('');
 }
 
+function firework(x, y, radius, color) {
+  const rays = Array.from({ length: 16 }, (_, index) => {
+    const angle = (Math.PI * 2 * index) / 16;
+    const length = radius * (index % 2 ? 0.72 : 1);
+    const dx = Math.cos(angle) * length;
+    const dy = Math.sin(angle) * length;
+    return `<path d="M${x} ${y}l${dx.toFixed(1)} ${dy.toFixed(1)}"/>`;
+  }).join('');
+  return `<g fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" opacity=".82">${rays}<circle cx="${x}" cy="${y}" r="4" fill="${color}"/></g>`;
+}
+
+function snowflake(x, y, size, opacity = 0.75) {
+  const diagonal = size * 0.82;
+  return `<g transform="translate(${x} ${y})" fill="none" stroke="#E8F7FF" stroke-width="2" stroke-linecap="round" opacity="${opacity}">
+    <path d="M0 -${size}V${size}M-${diagonal.toFixed(1)} -${(size / 2).toFixed(1)}L${diagonal.toFixed(1)} ${(size / 2).toFixed(1)}M-${diagonal.toFixed(1)} ${(size / 2).toFixed(1)}L${diagonal.toFixed(1)} -${(size / 2).toFixed(1)}"/>
+    <path d="M0 -${size}l-4 5m4-5 4 5M0 ${size}l-4-5m4 5 4-5M-${diagonal.toFixed(1)} -${(size / 2).toFixed(1)}l6 1m-6-1 2 6M${diagonal.toFixed(1)} ${(size / 2).toFixed(1)}l-6-1m6 1-2-6M-${diagonal.toFixed(1)} ${(size / 2).toFixed(1)}l2-6m-2 6 6-1M${diagonal.toFixed(1)} -${(size / 2).toFixed(1)}l-2 6m2-6-6 1"/>
+  </g>`;
+}
+
+function pineTree(x, y, size) {
+  return `<g transform="translate(${x} ${y})" opacity=".82">
+    <path d="M0 0L-${size * 0.34} ${size * 0.38}h${size * 0.2}L-${size * 0.48} ${size * 0.72}h${size * 0.31}L-${size * 0.58} ${size}h${size * 1.16}L${size * 0.31} ${size * 0.72}h${size * 0.17}L${size * 0.14} ${size * 0.38}h${size * 0.2}Z" fill="#126C72" stroke="#C9F7FF" stroke-opacity=".55" stroke-width="3"/>
+    <path d="M-${size * 0.3} ${size * 0.42}q${size * 0.3} ${size * 0.1} ${size * 0.6} 0M-${size * 0.4} ${size * 0.74}q${size * 0.4} ${size * 0.12} ${size * 0.8} 0" fill="none" stroke="#E8FAFF" stroke-width="5" stroke-linecap="round"/>
+    <rect x="-7" y="${size * 0.98}" width="14" height="${size * 0.2}" fill="#79513C"/>
+  </g>`;
+}
+
 function recentCard(item, index) {
   const top = 642 + index * 82;
   const score = Math.max(0, Number(item.score) || 0);
@@ -74,6 +101,11 @@ export async function renderResultsImage({
     return `<path d="M${x} 0v${y}" stroke="#FFD55C" stroke-width="2"/>
       <circle cx="${x}" cy="${y}" r="8" fill="#FFD65A" filter="url(#glow)"/>`;
   }).join('');
+  const snowflakes = [
+    [375, 145, 18], [31, 323, 15], [739, 331, 13], [78, 570, 12],
+    [671, 581, 14], [747, 616, 10], [31, 733, 12], [725, 782, 15],
+    [347, 565, 11], [466, 580, 9]
+  ].map(([x, y, size]) => snowflake(x, y, size)).join('');
   const cards = recent.length
     ? recent.slice(0, 4).map(recentCard).join('')
     : `<rect x="50" y="642" width="668" height="72" rx="20" fill="#FFFFFF" fill-opacity=".12" stroke="#FFFFFF" stroke-opacity=".28"/>
@@ -120,6 +152,21 @@ export async function renderResultsImage({
         <stop stop-color="#FF329B"/>
         <stop offset="1" stop-color="#FFE12D"/>
       </linearGradient>
+      <radialGradient id="redOrnament">
+        <stop stop-color="#FF79A3"/>
+        <stop offset=".58" stop-color="#F62262"/>
+        <stop offset="1" stop-color="#A90040"/>
+      </radialGradient>
+      <radialGradient id="blueOrnament">
+        <stop stop-color="#8BFFFF"/>
+        <stop offset=".58" stop-color="#11CBEA"/>
+        <stop offset="1" stop-color="#0876B7"/>
+      </radialGradient>
+      <radialGradient id="goldOrnament">
+        <stop stop-color="#FFF8A6"/>
+        <stop offset=".58" stop-color="#FFC83D"/>
+        <stop offset="1" stop-color="#C76A00"/>
+      </radialGradient>
       <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
         <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#08001F" flood-opacity=".5"/>
       </filter>
@@ -132,9 +179,20 @@ export async function renderResultsImage({
     <circle cx="185" cy="320" r="330" fill="url(#halo)"/>
     <circle cx="650" cy="760" r="330" fill="url(#halo)" opacity=".55"/>
     ${stars}
+    ${firework(468, 130, 53, '#FF59EF')}
+    ${firework(578, 178, 39, '#F951DD')}
+    ${firework(426, 221, 30, '#FFD747')}
     <path d="M0 50C160 92 277 16 402 43S633 88 768 28" fill="none" stroke="#FFD55C" stroke-width="2" opacity=".8"/>
     ${bulbs}
-    <text x="48" y="112" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="48" font-weight="900">Bilasanmi<tspan fill="#FFE12D">?</tspan></text>
+    <g>
+      <path d="M31 74Q40 28 77 40L103 74Z" fill="#E9234E" stroke="#A90D36" stroke-width="3"/>
+      <path d="M31 69Q66 82 104 66L111 81Q66 101 23 84Z" fill="#FFF6F4"/>
+      <circle cx="27" cy="84" r="13" fill="#FFFFFF"/>
+    </g>
+    <path d="M18 0v104" stroke="#D6B05B" stroke-width="3"/><circle cx="18" cy="137" r="34" fill="url(#redOrnament)" stroke="#FFB7CF" stroke-width="3"/>
+    <path d="M752 0v63" stroke="#D6B05B" stroke-width="3"/><circle cx="752" cy="107" r="37" fill="url(#goldOrnament)" stroke="#FFE7A0" stroke-width="3"/>
+    <path d="M739 175v32" stroke="#D6B05B" stroke-width="3"/><circle cx="739" cy="249" r="29" fill="url(#blueOrnament)" stroke="#B5F8FF" stroke-width="3"/>
+    <text x="78" y="112" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="48" font-weight="900">Bilasanmi<tspan fill="#FFE12D">?</tspan></text>
     <rect x="535" y="71" width="184" height="52" rx="26" fill="#28D7E8"/>
     <text x="627" y="105" fill="#081D58" font-family="Arial, sans-serif" font-size="19" font-weight="800" text-anchor="middle">NATIJALARIM</text>
     <circle cx="112" cy="226" r="61" fill="url(#pink)" stroke="#FFE14D" stroke-width="7" filter="url(#shadow)"/>
@@ -142,9 +200,12 @@ export async function renderResultsImage({
     <text x="200" y="201" fill="#FFE12D" font-family="Arial, sans-serif" font-size="23" font-weight="800">Salom,</text>
     <text x="200" y="247" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="40" font-weight="900">${safeName}</text>
     <text x="50" y="330" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="30" font-weight="900">Natijalaringiz</text>
+    ${pineTree(0, 773, 118)}
+    ${pineTree(768, 785, 135)}
     ${statCard({ x: 48, gradient: 'gold', count: createdCount, firstLine: 'Siz yaratgan', secondLine: 'testlar' })}
     ${statCard({ x: 276, gradient: 'pink', count: friendAttempts, firstLine: 'Do‘stlar', secondLine: 'yechgan' })}
     ${statCard({ x: 504, gradient: 'cyan', count: completedCount, firstLine: 'Siz yechgan', secondLine: 'testlar' })}
+    ${snowflakes}
     <text x="50" y="610" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="29" font-weight="900">So‘nggi yechgan testlaringiz</text>
     ${cards}
     ${decorations}
