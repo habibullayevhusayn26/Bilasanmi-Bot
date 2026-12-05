@@ -10,9 +10,10 @@ const READY = [
   ['Bo‘sh vaqtimda nima qilaman?', ['Uxlayman','Kitob o‘qiyman','Sport','Telefon']],
   ['Yangi yilda nima xohlayman?', ['Sayohat','Telefon','Sog‘liq','Mashina']]
 ];
+const HEDWIGS_SONG_ID = 'hedwigs-song';
 const MUSIC = [
   { id: 'jingle-bell-rock', title: 'Jingle Bell Rock', duration: '2:10', src: 'music/Bobby%20Helms%20Jingle%20Bell%20Rock.m4a' },
-  { id: 'hedwigs-song', title: "Hedwig's Song", duration: '5:15', src: 'music/Harry%20Potter%20Hedwig%20s%20Song%20HQ.m4a' }
+  { id: HEDWIGS_SONG_ID, title: "Hedwig's Song", duration: '5:15', src: 'music/Harry%20Potter%20Hedwig%20s%20Song%20HQ.m4a' }
 ];
 const MUSIC_STORAGE_KEY = 'bilasanmi.music.preferences.v1';
 function loadMusicPreferences() {
@@ -99,7 +100,7 @@ function setMusicPanel(open) {
 
 function openMusicShortcut() {
   setMusicPanel(true);
-  if (musicAudio.paused) void selectMusic(activeTrackId || 'hedwig-song');
+  if (musicAudio.paused) void selectMusic(activeTrackId || HEDWIGS_SONG_ID);
 }
 
 async function selectMusic(id) {
