@@ -1,0 +1,207 @@
+const MIN = 5;
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#1F4051'); tg.setBackgroundColor('#1F4051'); } catch (e) {} }
+
+const READY = [
+  ['Sevimli rangim?', ['Ko‘k','Qizil','Qora','Oq']],
+  ['Eng yoqtirgan taomim?', ['Osh','Manti','Lag‘mon','Somsa']],
+  ['Orzuimdagi shahar?', ['Istanbul','Dubay','Tokio','Parij']],
+  ['Qaysi faslni yoqtiraman?', ['Qish','Bahor','Yoz','Kuz']],
+  ['Bo‘sh vaqtimda nima qilaman?', ['Uxlayman','Kitob o‘qiyman','Sport','Telefon']],
+  ['Yangi yilda nima xohlayman?', ['Sayohat','Telefon','Sog‘liq','Mashina']]
+];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const app = document.getElementById('app');
+let me, bot, quiz, draft, editing, play, busy = false;
+const startId = new URLSearchParams(location.search).get('quiz') || '';
+
+async function api(action, data = {}) {
+  const res = await fetch('api/' + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Init-Data': (tg && tg.initData) || '' },
+    body: JSON.stringify(data)
+  });
+  const json = await res.json();
+  if (!res.ok) { const e = new Error(json.error); e.channels = json.channels; throw e; }
+  if (json.bot) bot = json.bot;
+  return json;
+}
+
+function show(html) { app.innerHTML = html; scrollTo(0, 0); }
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; clearTimeout(t.h); t.h = setTimeout(() => t.textContent = '', 3200); }
+const link = () => `https://t.me/${bot}?start=${quiz.id}`;
+const pct = (s, n) => Math.round(s * 100 / n);
+const back = '<button class="link" data-a="home" style="align-self:flex-start">‹ Bosh sahifa</button>';
+
+const screens = {
+  home() {
+    show(`<div class="muted"><b>Salom, ${esc(me.name)}!</b> ${NEW_YEAR ? 'Yangi yil muborak 🎄' : ''}</div>
+    <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
+    <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
+    <h2>Mening testlarim</h2>
+    ${me.quizzes.map(q => `<button class="card row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
+    <div class="gap"></div>${tree()}`);
+  },
+  list() {
+    const n = quiz.questions.length, locked = quiz.results.length > 0;
+    show(`${back}
+    <label class="muted" for="title">Test nomi</label><input id="title" class="field" maxlength="50" value="${esc(quiz.title)}" ${locked ? 'disabled' : ''}>
+    <div class="muted">${locked ? 'Test yechilgan, savollar o‘zgarmaydi' : `${n} ta savol · kamida ${MIN} ta kerak`}</div>
+    ${quiz.questions.map((q, i) => `<div class="card row"><span><b>${i + 1}. ${esc(q.text)}</b><br><span class="muted">✓ ${esc(q.options[q.right])}</span></span>
+      ${locked ? '' : `<span><button class="link" style="color:#1F4051" data-a="edit" data-v="${i}">Tahrir</button><button class="link" style="color:#B42318" data-a="del" data-v="${i}" aria-label="O‘chirish">✕</button></span>`}</div>`).join('')}
+    <div class="gap"></div>${n < 3 ? tree() : ''}
+    ${locked ? '' : '<button class="btn line" data-a="add">+ Savol qo‘shish</button>'}
+    ${quiz.published ? '<button class="btn" data-a="share">Linkni ulashish</button><button class="btn line" data-a="rating">Natijalar</button>'
+      : `<button class="btn" data-a="publish" ${n < MIN ? 'disabled' : ''}>Testni e’lon qilish</button>`}`);
+  },
+  form() {
+    show(`<button class="link" data-a="list" style="align-self:flex-start">‹ Orqaga</button>
+    <h1>Savolingni yoz</h1>
+    <textarea id="q" class="field" rows="3" maxlength="140" placeholder="Masalan: sevimli rangim?" aria-label="Savol">${esc(draft.text)}</textarea>
+    <div class="muted">Javoblarni yoz va to‘g‘risini belgila (kamida 2 ta)</div>
+    ${draft.options.map((o, i) => `<div class="opt"><input type="radio" name="r" value="${i}" ${i === draft.right ? 'checked' : ''} aria-label="${i + 1}-javob to‘g‘ri"><input class="field o" maxlength="60" value="${esc(o)}" placeholder="${i + 1}-javob" aria-label="${i + 1}-javob"></div>`).join('')}
+    <button class="link" data-a="random">🎲 Tayyor savoldan olish</button>
+    <div class="gap"></div><button class="btn" data-a="saveq">Saqlash</button>`);
+  },
+  share() {
+    show(`${back}${tree()}<h1 class="center">Testing tayyor!</h1>
+    <p class="center">Linkni do‘stlaringga yubor.</p>
+    <div class="card center"><div class="muted">Sening maxsus linking</div><b style="word-break:break-all">${esc(link())}</b></div>
+    <button class="btn gold" data-a="copy">Linkni nusxalash</button>
+    <button class="btn" data-a="tgshare">Telegram’da ulashish</button>
+    <div class="gap"></div><button class="link" data-a="rating">Natijalarni ko‘rish</button>`);
+  },
+  invite() {
+    show(`<div class="gap"></div>${tree()}<h1 class="center">${esc(quiz.owner)} seni testga taklif qildi</h1>
+    <p class="center muted">${quiz.questions.length} ta savol. Uni qanchalik bilasan?</p>
+    <div class="card center muted">Faqat bir marta yechiladi. Ismingiz, javoblaringiz va natijangiz test egasiga ko‘rinadi.</div>
+    <div class="gap"></div><button class="btn" data-a="start">Testni boshlash</button>`);
+  },
+  play() {
+    const i = play.answers.length, q = quiz.questions[i], n = quiz.questions.length;
+    play.pick = null;
+    show(`<div class="row muted"><span>${esc(quiz.title)}</span><span>${i + 1} / ${n}</span></div>
+    <div class="bar"><i style="width:${(i + 1) * 100 / n}%"></i></div>
+    <div class="hero center"><h1>${esc(q.text)}</h1></div>
+    ${q.options.map((o, k) => `<button class="choice" data-a="pick" data-v="${k}" aria-pressed="false">${'ABCD'[k]}. ${esc(o)}</button>`).join('')}
+    <div class="gap"></div><button class="btn" id="next" data-a="next" disabled>${i + 1 === n ? 'Natijani ko‘rish' : 'Keyingi savol'}</button>`);
+  },
+  result(r) {
+    const p = pct(r.score, r.total);
+    show(`<h1 class="center">Natijang tayyor!</h1>
+    <div class="ring" style="--p:${p}"><div>${p}%</div></div>
+    <div class="card center"><h2>${p >= 80 ? 'Yaqin do‘st! 🎁' : p >= 50 ? 'Yomon emas!' : 'Ko‘proq suhbatlashish kerak 🙂'}</h2><div class="muted">${r.score} / ${r.total} to‘g‘ri</div></div>
+    ${tree()}<div class="gap"></div><button class="btn" data-a="home">O‘z testimni tuzish</button>`);
+  },
+  rating() {
+    const n = quiz.questions.length;
+    show(`${back}<h1>Kim seni yaxshi biladi?</h1><div class="muted">${quiz.results.length} do‘st yechdi</div>
+    ${quiz.results.map((r, i) => `<button class="card row" data-a="answers" data-v="${i}" ${i ? '' : 'style="background:#FFD27A"'}><b>${i + 1}. ${esc(r.name)}</b><b>${pct(r.score, n)}% ›</b></button>`).join('') || '<p class="muted">Hali hech kim yechmadi. Linkni yubor!</p>'}
+    <div class="gap"></div>${tree()}<button class="btn" data-a="share">Do‘st taklif qilish</button><button class="btn line" data-a="list">Savollarni ko‘rish</button>`);
+  },
+  answers(i) {
+    const r = quiz.results[i];
+    show(`<h1>${esc(r.name)} javoblari</h1><div class="muted">${r.score} / ${quiz.questions.length} to‘g‘ri</div>
+    ${quiz.questions.map((q, k) => { const ok = r.answers[k] === q.right; return `<div class="card ${ok ? 'ok' : 'no'}"><b>${k + 1}. ${esc(q.text)}</b><div>${ok ? '✓' : '✗'} ${esc(q.options[r.answers[k]])}</div>${ok ? '' : `<div class="muted">To‘g‘ri javob: ${esc(q.options[q.right])}</div>`}</div>`; }).join('')}
+    <div class="gap"></div><button class="btn" data-a="rating">Reytingga qaytish</button>`);
+  },
+  subscribe(channels) {
+    show(`<div class="gap"></div>${tree()}<h1 class="center">Kanallarga a’zo bo‘ling</h1>
+    ${channels.map(c => `<button class="btn line" data-a="channel" data-v="${esc(c.url)}">📢 ${esc(c.title)}</button>`).join('')}
+    <div class="gap"></div><button class="btn gold" data-a="boot">✅ Tekshirish</button>`);
+  }
+};
+
+async function openQuiz(id) {
+  quiz = await api('open', { id });
+  if (quiz.role === 'owner') quiz.published ? screens.rating() : screens.list();
+  else quiz.result ? screens.result(quiz.result) : screens.invite();
+}
+async function home() { me = await api('me'); screens.home(); }
+async function boot() {
+  if (!(tg && tg.initData)) { // brauzerda ochilsa: faqat ko'rinish
+    me = { name: 'Aziz', quizzes: [] }; screens.home();
+    return toast('Ko‘rish rejimi: saqlash faqat Telegram ichida ishlaydi');
+  }
+  me = await api('me'); startId ? await openQuiz(startId) : screens.home();
+}
+
+// Serverga saqlaydi; xato bo'lsa eski holat qoladi
+async function store(questions, title = quiz.title) {
+  quiz = await api('save', { id: quiz.id, title, questions });
+}
+
+function openForm(i) {
+  editing = i;
+  const q = i === null ? { text: '', options: [], right: 0 } : quiz.questions[i];
+  draft = { text: q.text, options: [...q.options, '', '', '', ''].slice(0, 4), right: q.right };
+  screens.form();
+}
+
+const actions = {
+  boot, home, list: screens.list, share: screens.share, rating: screens.rating,
+  new() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
+  open: openQuiz,
+  add() { openForm(null); },
+  edit(i) { openForm(+i); },
+  async del(i) { await store(quiz.questions.filter((_, k) => k !== +i)); screens.list(); },
+  random() {
+    const used = [...quiz.questions.map(q => q.text), document.getElementById('q').value];
+    const pool = READY.filter(r => !used.includes(r[0]));
+    if (!pool.length) return toast('Tayyor savollar tugadi');
+    const [text, options] = pool[Math.floor(Math.random() * pool.length)];
+    draft = { text, options: [...options], right: 0 }; screens.form();
+  },
+  async saveq() {
+    const text = document.getElementById('q').value.trim();
+    const all = [...document.querySelectorAll('.o')].map(e => e.value.trim());
+    const r = +document.querySelector('[name=r]:checked').value;
+    const options = all.filter(Boolean);
+    if (!text) return toast('Savolni yozing');
+    if (options.length < 2) return toast('Kamida 2 ta javob yozing');
+    if (!all[r]) return toast('To‘g‘ri deb belgilangan javob bo‘sh');
+    const q = { text, options, right: all.slice(0, r).filter(Boolean).length };
+    const next = [...quiz.questions];
+    editing === null ? next.push(q) : next[editing] = q;
+    await store(next); screens.list();
+  },
+  async publish() { quiz = await api('publish', { id: quiz.id }); screens.share(); },
+  copy() {
+    (navigator.clipboard ? navigator.clipboard.writeText(link()) : Promise.reject()).then(() => toast('Link nusxalandi'), () => toast('Linkni qo‘lda belgilab nusxalang'));
+  },
+  tgshare() {
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link()) + '&text=' + encodeURIComponent('Meni qanchalik bilasan? Testni yech!');
+    tg ? tg.openTelegramLink(url) : window.open(url, '_blank');
+  },
+  channel(url) { tg ? tg.openTelegramLink(url) : window.open(url, '_blank'); },
+  start() { play = { answers: [] }; screens.play(); },
+  pick(k) {
+    play.pick = +k;
+    document.querySelectorAll('.choice').forEach((b, i) => { b.classList.toggle('on', i === +k); b.setAttribute('aria-pressed', i === +k); });
+    document.getElementById('next').disabled = false;
+  },
+  async next() {
+    const answers = [...play.answers, play.pick];
+    if (answers.length < quiz.questions.length) { play.answers = answers; return screens.play(); }
+    screens.result(await api('submit', { id: quiz.id, answers }));
+  },
+  answers(i) { screens.answers(+i); }
+};
+
+async function run(fn, value) {
+  if (busy) return;
+  busy = true;
+  try { await fn(value); }
+  catch (e) { e.channels ? screens.subscribe(e.channels) : toast(e instanceof TypeError || e instanceof SyntaxError ? 'Internet yoki serverda muammo' : e.message); }
+  finally { busy = false; }
+}
+
+app.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) run(actions[b.dataset.a], b.dataset.v); });
+app.addEventListener('change', e => {
+  if (e.target.id !== 'title') return;
+  quiz.title = e.target.value.trim() || 'Meni bilasanmi?';
+  if (quiz.id) store(quiz.questions).catch(err => toast(err.message));
+});
+
+show('<div class="gap"></div><p class="center">Yuklanmoqda… ❄️</p><button class="btn line" data-a="boot">Qayta urinish</button><div class="gap"></div>');
+run(boot);

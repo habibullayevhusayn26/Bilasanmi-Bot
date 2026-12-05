@@ -1,0 +1,483 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MongoClient } from 'mongodb';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+async function loadEnv() {
+  try {
+    const contents = await readFile(path.join(ROOT, '.env'), 'utf8');
+    for (const line of contents.split(/\r?\n/)) {
+      const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+      if (!match || process.env[match[1]] !== undefined) continue;
+      const value = match[2].replace(/^(['"])(.*)\1$/, '$2');
+      process.env[match[1]] = value;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+await loadEnv();
+
+const BOT_TOKEN = process.env.BOT_TOKEN || '';
+const WEB_APP_URL = process.env.WEB_APP_URL || '';
+const MONGODB_URI = process.env.MONGODB_URI || '';
+const MONGODB_DB = process.env.MONGODB_DB || 'meni_bilasanmi';
+const PORT = Number(process.env.PORT || 3000);
+const BOT_POLLING = process.env.BOT_POLLING !== 'false';
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_AUTH_AGE_SECONDS = 24 * 60 * 60;
+const MIN_QUESTIONS = 5;
+const MIME_TYPES = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.png': 'image/png'
+};
+const STATIC_FILES = new Map([
+  ['/', path.join(ROOT, 'index.html')],
+  ['/index.html', path.join(ROOT, 'index.html')],
+  ['/css/style.css', path.join(ROOT, 'css', 'style.css')],
+  ['/js/app.js', path.join(ROOT, 'js', 'app.js')],
+  ['/js/holiday.js', path.join(ROOT, 'js', 'holiday.js')],
+  ['/images/new-year-2027.png', path.join(ROOT, 'images', 'new-year-2027.png')],
+  ['/images/corner-top-left.png', path.join(ROOT, 'images', 'corner-top-left.png')],
+  ['/images/corner-bottom-right.png', path.join(ROOT, 'images', 'corner-bottom-right.png')]
+]);
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function requireConfiguration() {
+  if (!/^\d+:[A-Za-z0-9_-]+$/.test(BOT_TOKEN)) {
+    throw new Error('BOT_TOKEN is missing or invalid. Set it in .env.');
+  }
+  if (!/^mongodb(?:\+srv)?:\/\//.test(MONGODB_URI)) {
+    throw new Error('MONGODB_URI is missing or invalid. Set it in .env.');
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(MONGODB_DB)) {
+    throw new Error('MONGODB_DB must contain only letters, numbers, underscores, or hyphens.');
+  }
+  let url;
+  try {
+    url = new URL(WEB_APP_URL);
+  } catch {
+    throw new Error('WEB_APP_URL must be a public HTTPS URL.');
+  }
+  if (url.protocol !== 'https:') {
+    throw new Error('WEB_APP_URL must use HTTPS for Telegram Web Apps.');
+  }
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error('PORT must be a valid TCP port.');
+  }
+}
+
+function sendJson(response, status, value) {
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
+  response.end(JSON.stringify(value));
+}
+
+async function readJson(request) {
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > MAX_BODY_BYTES) throw new HttpError(413, 'So‘rov hajmi juda katta.');
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'JSON formati noto‘g‘ri.');
+  }
+}
+
+function authenticate(initData) {
+  if (!initData) throw new HttpError(401, 'Telegram orqali qayta kiring.');
+  const params = new URLSearchParams(initData);
+  const receivedHash = params.get('hash');
+  const authDate = Number(params.get('auth_date'));
+  const userValue = params.get('user');
+  if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash) || !userValue || !Number.isFinite(authDate)) {
+    throw new HttpError(401, 'Telegram tasdiqlash ma’lumoti noto‘g‘ri.');
+  }
+  const now = Math.floor(Date.now() / 1000);
+  if (authDate > now + 30 || now - authDate > MAX_AUTH_AGE_SECONDS) {
+    throw new HttpError(401, 'Telegram tasdiqlash muddati tugagan. Ilovani qayta oching.');
+  }
+  params.delete('hash');
+  params.delete('signature');
+  const checkString = [...params.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, value]) => `${key}=${value}`)
+    .join('\n');
+  const secretKey = createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+  const expectedHash = createHmac('sha256', secretKey).update(checkString).digest();
+  const actualHash = Buffer.from(receivedHash, 'hex');
+  if (actualHash.length !== expectedHash.length || !timingSafeEqual(actualHash, expectedHash)) {
+    throw new HttpError(401, 'Telegram tasdiqlash imzosi noto‘g‘ri.');
+  }
+  let telegramUser;
+  try {
+    telegramUser = JSON.parse(userValue);
+  } catch {
+    throw new HttpError(401, 'Telegram foydalanuvchisi noto‘g‘ri.');
+  }
+  if (!telegramUser.id) throw new HttpError(401, 'Telegram foydalanuvchisi topilmadi.');
+  return {
+    id: String(telegramUser.id),
+    name: [telegramUser.first_name, telegramUser.last_name].filter(Boolean).join(' ') || 'Do‘st'
+  };
+}
+
+let mongoClient;
+let quizzes;
+let botUsername = '';
+
+function ownerQuiz(quiz) {
+  return {
+    id: quiz._id,
+    title: quiz.title,
+    owner: quiz.owner,
+    questions: quiz.questions,
+    results: quiz.results.map(({ name, score, answers }) => ({ name, score, answers })),
+    published: quiz.published,
+    role: 'owner'
+  };
+}
+
+async function quizFor(id) {
+  const quiz = await quizzes.findOne({ _id: id });
+  if (!quiz) throw new HttpError(404, 'Test topilmadi.');
+  return quiz;
+}
+
+function cleanQuestions(value) {
+  if (!Array.isArray(value) || value.length > 50) {
+    throw new HttpError(400, 'Savollar soni noto‘g‘ri.');
+  }
+  return value.map((question) => {
+    if (!question || typeof question.text !== 'string') {
+      throw new HttpError(400, 'Savol matni noto‘g‘ri.');
+    }
+    const text = question.text.trim();
+    if (!text || text.length > 140 || !Array.isArray(question.options) ||
+        question.options.length < 2 || question.options.length > 4) {
+      throw new HttpError(400, 'Savol yoki javoblar soni noto‘g‘ri.');
+    }
+    const options = question.options.map((option) => String(option).trim());
+    if (options.some((option) => !option || option.length > 60) ||
+        !Number.isInteger(question.right) || question.right < 0 || question.right >= options.length) {
+      throw new HttpError(400, 'Javob variantlari noto‘g‘ri.');
+    }
+    return { text, options, right: question.right };
+  });
+}
+
+function botInfo() {
+  return { bot: botUsername };
+}
+
+async function handleApi(action, body, user) {
+  if (action === 'me') {
+    const userQuizzes = await quizzes.find(
+      { ownerId: user.id },
+      { projection: { _id: 1, title: 1, questions: 1, published: 1, results: 1 } }
+    ).sort({ createdAt: -1 }).toArray();
+    return {
+      name: user.name,
+      quizzes: userQuizzes.map((quiz) => ({
+        id: quiz._id,
+        title: quiz.title,
+        count: quiz.questions.length,
+        published: quiz.published,
+        attempts: quiz.results.length
+      })),
+      ...botInfo()
+    };
+  }
+
+  if (action === 'open') {
+    const quiz = await quizFor(String(body.id || ''));
+    if (quiz.ownerId === user.id) return { ...ownerQuiz(quiz), ...botInfo() };
+    if (!quiz.published) throw new HttpError(404, 'Test hali e’lon qilinmagan.');
+    const previous = quiz.results.find((result) => result.userId === user.id);
+    if (previous) {
+      return {
+        role: 'guest',
+        result: { score: previous.score, total: quiz.questions.length },
+        ...botInfo()
+      };
+    }
+    return {
+      role: 'guest',
+      owner: quiz.owner,
+      questions: quiz.questions.map(({ text, options }) => ({ text, options })),
+      ...botInfo()
+    };
+  }
+
+  if (action === 'save') {
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    if (!title || title.length > 50) throw new HttpError(400, 'Test nomi 1–50 belgidan iborat bo‘lsin.');
+    const questions = cleanQuestions(body.questions);
+    if (body.id) {
+      const id = String(body.id);
+      const existing = await quizFor(id);
+      if (existing.ownerId !== user.id) throw new HttpError(403, 'Bu test sizga tegishli emas.');
+      if (existing.results.length) throw new HttpError(409, 'Test yechilgach savollarni o‘zgartirib bo‘lmaydi.');
+      const updated = await quizzes.updateOne(
+        { _id: id, ownerId: user.id, 'results.0': { $exists: false } },
+        { $set: { title, questions, updatedAt: new Date() } }
+      );
+      if (!updated.matchedCount) {
+        const latest = await quizFor(id);
+        if (latest.ownerId !== user.id) throw new HttpError(403, 'Bu test sizga tegishli emas.');
+        throw new HttpError(409, 'Test yechilgach savollarni o‘zgartirib bo‘lmaydi.');
+      }
+      return { ...ownerQuiz(await quizFor(id)), ...botInfo() };
+    }
+
+    const quiz = {
+      _id: randomBytes(9).toString('hex'),
+      ownerId: user.id,
+      owner: user.name,
+      title,
+      questions,
+      results: [],
+      published: false,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    await quizzes.insertOne(quiz);
+    return { ...ownerQuiz(quiz), ...botInfo() };
+  }
+
+  if (action === 'publish') {
+    const id = String(body.id || '');
+    const quiz = await quizFor(id);
+    if (quiz.ownerId !== user.id) throw new HttpError(403, 'Bu test sizga tegishli emas.');
+    if (quiz.questions.length < MIN_QUESTIONS) {
+      throw new HttpError(400, `Testni e’lon qilish uchun kamida ${MIN_QUESTIONS} ta savol kerak.`);
+    }
+    const updated = await quizzes.updateOne(
+      { _id: id, ownerId: user.id, 'questions.4': { $exists: true } },
+      { $set: { published: true, updatedAt: new Date() } }
+    );
+    if (!updated.matchedCount) {
+      throw new HttpError(409, 'Savollar o‘zgardi. Sahifani yangilab qayta urinib ko‘ring.');
+    }
+    return { ...ownerQuiz(await quizFor(id)), ...botInfo() };
+  }
+
+  if (action === 'submit') {
+    const id = String(body.id || '');
+    const quiz = await quizzes.findOne({ _id: id });
+    if (!quiz || !quiz.published) throw new HttpError(404, 'E’lon qilingan test topilmadi.');
+    if (quiz.ownerId === user.id) throw new HttpError(403, 'O‘z testingizni yecha olmaysiz.');
+    const previous = quiz.results.find((entry) => entry.userId === user.id);
+    if (previous) return { score: previous.score, total: quiz.questions.length, ...botInfo() };
+    if (!Array.isArray(body.answers) || body.answers.length !== quiz.questions.length ||
+        body.answers.some((answer, index) => !Number.isInteger(answer) ||
+          answer < 0 || answer >= quiz.questions[index].options.length)) {
+      throw new HttpError(400, 'Javoblar to‘liq yoki to‘g‘ri formatda emas.');
+    }
+    const score = body.answers.reduce(
+      (total, answer, index) => total + Number(answer === quiz.questions[index].right),
+      0
+    );
+    const submitted = await quizzes.updateOne(
+      { _id: id, ownerId: { $ne: user.id }, published: true, 'results.userId': { $ne: user.id } },
+      {
+        $push: { results: { userId: user.id, name: user.name, answers: body.answers, score } },
+        $set: { updatedAt: new Date() }
+      }
+    );
+    if (!submitted.matchedCount) {
+      const latest = await quizFor(id);
+      const repeated = latest.results.find((entry) => entry.userId === user.id);
+      if (repeated) return { score: repeated.score, total: latest.questions.length, ...botInfo() };
+      if (latest.ownerId === user.id) throw new HttpError(403, 'O‘z testingizni yecha olmaysiz.');
+      if (!latest.published) throw new HttpError(404, 'E’lon qilingan test topilmadi.');
+      throw new HttpError(409, 'Javob saqlanmadi. Qayta urinib ko‘ring.');
+    }
+    return { score, total: quiz.questions.length, ...botInfo() };
+  }
+
+  throw new HttpError(404, 'API amali topilmadi.');
+}
+
+async function serveStatic(pathname, response) {
+  const filename = STATIC_FILES.get(pathname);
+  if (!filename) return sendJson(response, 404, { error: 'Sahifa topilmadi.' });
+  try {
+    const contents = await readFile(filename);
+    response.writeHead(200, {
+      'Content-Type': MIME_TYPES[path.extname(filename)] || 'application/octet-stream',
+      'Cache-Control': pathname === '/' || pathname === '/index.html' ? 'no-cache' : 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    response.end(contents);
+  } catch (error) {
+    if (error.code === 'ENOENT') return sendJson(response, 404, { error: 'Fayl topilmadi.' });
+    throw error;
+  }
+}
+
+const server = createServer(async (request, response) => {
+  try {
+    const url = new URL(request.url, 'http://localhost');
+    if (request.method === 'GET' && url.pathname === '/health') {
+      return sendJson(response, 200, { ok: true });
+    }
+    if (request.method === 'GET') return await serveStatic(url.pathname, response);
+    if (request.method !== 'POST' || !url.pathname.startsWith('/api/')) {
+      return sendJson(response, 405, { error: 'Bu HTTP amali qo‘llab-quvvatlanmaydi.' });
+    }
+    const body = await readJson(request);
+    const user = authenticate(request.headers['x-init-data']);
+    const result = await handleApi(url.pathname.slice('/api/'.length), body, user);
+    return sendJson(response, 200, result);
+  } catch (error) {
+    if (response.headersSent) {
+      response.destroy(error);
+      return;
+    }
+    if (error instanceof HttpError) return sendJson(response, error.status, { error: error.message });
+    console.error('Request failed:', error);
+    return sendJson(response, 500, { error: 'Serverda ichki xatolik yuz berdi.' });
+  }
+});
+
+async function telegramApi(method, payload = {}) {
+  const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) {
+    throw new Error(`Telegram ${method} failed: ${result.description || response.statusText}`);
+  }
+  return result.result;
+}
+
+function appLink(quizId) {
+  const url = new URL(WEB_APP_URL);
+  if (quizId) url.searchParams.set('quiz', quizId);
+  return url.toString();
+}
+
+async function handleTelegramUpdate(update) {
+  const message = update.message;
+  if (!message?.chat?.id || !message.from || typeof message.text !== 'string') return;
+  const start = message.text.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/);
+  if (!start) {
+    await telegramApi('sendMessage', {
+      chat_id: message.chat.id,
+      text: 'Test tuzish yoki do‘stingiz yuborgan testni yechish uchun tugmani bosing.',
+      reply_markup: { inline_keyboard: [[{ text: 'Ilovani ochish', web_app: { url: appLink() } }]] }
+    });
+    return;
+  }
+  await telegramApi('sendMessage', {
+    chat_id: message.chat.id,
+    text: start[1] ? 'Do‘stingiz yuborgan test tayyor. Boshlash uchun bosing!' : 'Meni bilasanmi? Test tuzing va do‘stlaringizga yuboring.',
+    reply_markup: {
+      inline_keyboard: [[{
+        text: start[1] ? 'Testni yechish' : 'Test tuzish',
+        web_app: { url: appLink(start[1]) }
+      }]]
+    }
+  });
+}
+
+async function startTelegramBot() {
+  const me = await telegramApi('getMe');
+  botUsername = me.username;
+  try {
+    await telegramApi('setChatMenuButton', {
+      menu_button: {
+        type: 'web_app',
+        text: 'Meni bilasanmi',
+        web_app: { url: appLink() }
+      }
+    });
+  } catch (error) {
+    console.error('Could not set Telegram menu button:', error.message);
+  }
+  console.log(`Telegram bot @${botUsername} connected; long polling is active.`);
+  let offset = 0;
+  while (true) {
+    try {
+      const updates = await telegramApi('getUpdates', {
+        offset,
+        timeout: 30,
+        allowed_updates: ['message']
+      });
+      for (const update of updates) {
+        offset = update.update_id + 1;
+        try {
+          await handleTelegramUpdate(update);
+        } catch (error) {
+          console.error(`Could not handle Telegram update ${update.update_id}:`, error.message);
+        }
+      }
+    } catch (error) {
+      console.error('Telegram polling failed; retrying in 3 seconds:', error.message);
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+}
+
+async function start() {
+  requireConfiguration();
+  mongoClient = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
+  try {
+    await mongoClient.connect();
+    const database = mongoClient.db(MONGODB_DB);
+    quizzes = database.collection('quizzes');
+    await quizzes.createIndex({ ownerId: 1, createdAt: -1 });
+  } catch (error) {
+    await mongoClient.close();
+    throw new Error(`MongoDB connection failed: ${error.message}`);
+  }
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(PORT, '0.0.0.0', resolve);
+    });
+  } catch (error) {
+    await mongoClient.close();
+    throw error;
+  }
+  console.log(`Web app server listening on port ${PORT}.`);
+  if (BOT_POLLING) {
+    startTelegramBot().catch((error) => {
+      console.error('Telegram bot startup failed:', error);
+      server.close(async () => {
+        await mongoClient.close();
+        process.exit(1);
+      });
+    });
+  } else {
+    console.log('Telegram polling is disabled (BOT_POLLING=false).');
+  }
+}
+
+start().catch((error) => {
+  console.error('Startup failed:', error.message);
+  process.exitCode = 1;
+});
