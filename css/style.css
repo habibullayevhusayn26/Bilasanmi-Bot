@@ -74,3 +74,19 @@ button.row{cursor:pointer}
 #toast:empty{display:none}
 @media(max-height:650px){main{padding:40px 18px 14px;gap:8px}.profile-avatar{width:46px;height:46px;font-size:20px}.hero{padding:15px 16px;gap:8px}.btn{padding:10px}.tree{width:88px}.music-sheet{max-height:88dvh}.music-track{min-height:52px;padding:9px 14px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#snow{display:none}}
+.checkers-players{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:800}
+.checkers-status{padding:11px;font-weight:800}
+.checkers-board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border:5px solid #12303D;border-radius:12px;overflow:hidden;box-shadow:0 10px 24px #0005}
+.checkers-square{position:relative;display:grid;place-items:center;min-width:0;aspect-ratio:1;padding:2px;border:0;border-radius:0}
+.checkers-square.light{background:#DCECF1}
+.checkers-square.dark{background:#356478}
+.checkers-square:disabled{opacity:1;cursor:default}
+.checkers-square.selectable{box-shadow:inset 0 0 0 2px #94DDF3}
+.checkers-square.selected{box-shadow:inset 0 0 0 4px #FFD27A}
+.checkers-square.target:after{content:"";position:absolute;width:24%;height:24%;border-radius:50%;background:#C2F6D7;box-shadow:0 0 0 2px #12303D66}
+.checkers-piece{position:relative;z-index:1;display:grid;place-items:center;width:78%;height:78%;border:2px solid;border-radius:50%;font-size:clamp(13px,5vw,25px);font-weight:900;box-shadow:inset 0 2px 3px #fff8,0 3px 4px #0005}
+.checkers-piece.white-piece{border-color:#81AFC0;background:linear-gradient(145deg,#FFF,#C8E6EF);color:#345B6A}
+.checkers-piece.black-piece{border-color:#9BB8C2;background:linear-gradient(145deg,#446C7A,#183947);color:#FFD27A}
+.checkers-piece.king{border-color:#FFD27A}
+.invite-card{display:grid;gap:9px}
+.invite-card code{padding:8px;border-radius:10px;background:#D9EAF0;font-size:20px;letter-spacing:2px}

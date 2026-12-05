@@ -63,7 +63,12 @@ function loadMusicPreferences() {
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app = document.getElementById('app');
 let me, bot, quiz, draft, editing, play, busy = false;
-const startId = new URLSearchParams(location.search).get('quiz') || '';
+let activeGame = null, selectedGameSquare = null, gamePollTimer = null;
+const launchParams = new URLSearchParams(location.search);
+const startId = launchParams.get('quiz') || '';
+const launchGame = launchParams.get('game') === 'checkers';
+const launchRoomCode = launchParams.get('room') || '';
+const ACTIVE_GAME_KEY = 'bilasanmi.checkers.room.v1';
 const musicToggle = document.getElementById('music-toggle');
 const musicOverlay = document.getElementById('music-overlay');
 const musicTrackList = document.getElementById('music-track-list');
@@ -87,7 +92,12 @@ async function api(action, data = {}) {
     body: JSON.stringify(data)
   });
   const json = await res.json();
-  if (!res.ok) { const e = new Error(json.error); e.channels = json.channels; throw e; }
+  if (!res.ok) {
+    const e = new Error(json.error);
+    e.channels = json.channels;
+    e.status = res.status;
+    throw e;
+  }
   if (json.bot) bot = json.bot;
   return json;
 }
@@ -120,10 +130,101 @@ function saveMusicPreferences() {
   }
 }
 const link = () => `https://t.me/${bot}?start=${quiz.id}`;
+const checkersInviteLink = code => `https://t.me/${bot}?start=shashka_${code}`;
 const pct = (s, n) => Math.round(s * 100 / n);
 const back = '<button class="link" data-a="home" style="align-self:flex-start">‹ Bosh sahifa</button>';
 const hasCorrectAnswer = question => Number.isInteger(question.right) &&
   question.right >= 0 && question.right < question.options.length;
+
+function rememberGameCode(code) {
+  try { localStorage.setItem(ACTIVE_GAME_KEY, code); }
+  catch (error) { console.warn('Could not save the active checkers room:', error); }
+}
+
+function forgetGameCode() {
+  try { localStorage.removeItem(ACTIVE_GAME_KEY); }
+  catch (error) { console.warn('Could not clear the active checkers room:', error); }
+}
+
+function savedGameCode() {
+  try { return localStorage.getItem(ACTIVE_GAME_KEY) || ''; }
+  catch (error) {
+    console.warn('Could not read the active checkers room:', error);
+    return '';
+  }
+}
+
+function stopGamePolling() {
+  if (gamePollTimer) clearTimeout(gamePollTimer);
+  gamePollTimer = null;
+}
+
+function scheduleGamePolling() {
+  stopGamePolling();
+  if (!activeGame || !['waiting', 'playing'].includes(activeGame.status)) return;
+  gamePollTimer = setTimeout(() => {
+    gamePollTimer = null;
+    void pollGameState();
+  }, 1500);
+}
+
+async function pollGameState() {
+  if (!activeGame || !['waiting', 'playing'].includes(activeGame.status)) return;
+  const code = activeGame.code;
+  try {
+    const latest = await api('game-state', { code });
+    if (!activeGame || activeGame.code !== code) return;
+    if (latest.version !== activeGame.version || latest.status !== activeGame.status) {
+      activeGame = latest;
+      selectedGameSquare = null;
+      screens.checkers();
+    }
+  } catch (error) {
+    console.warn('Could not refresh the checkers room:', error.message);
+    if ([403, 404, 410].includes(error.status)) {
+      stopGamePolling();
+      activeGame = null;
+      forgetGameCode();
+      screens.games();
+      toast(error.message);
+      return;
+    }
+  }
+  scheduleGamePolling();
+}
+
+function checkersBoard() {
+  const canMove = activeGame.status === 'playing' && activeGame.color === activeGame.turn;
+  const moves = activeGame.legalMoves || [];
+  const sources = new Set(moves.map(move => move.from));
+  const destinations = new Set(moves
+    .filter(move => move.from === selectedGameSquare)
+    .map(move => move.to));
+  const indices = Array.from({ length: 64 }, (_, index) =>
+    activeGame.color === 'b' ? 63 - index : index
+  );
+  return `<div class="checkers-board" aria-label="Shashka taxtasi">
+    ${indices.map(index => {
+      const row = Math.floor(index / 8), column = index % 8;
+      const piece = activeGame.board[index];
+      const classes = [
+        'checkers-square',
+        (row + column) % 2 ? 'dark' : 'light',
+        canMove && sources.has(index) ? 'selectable' : '',
+        selectedGameSquare === index ? 'selected' : '',
+        destinations.has(index) ? 'target' : ''
+      ].filter(Boolean).join(' ');
+      const enabled = canMove && (sources.has(index) || destinations.has(index));
+      const label = !piece ? 'bo‘sh' : piece.toLowerCase() === 'w'
+        ? (piece === 'W' ? 'oq dama' : 'oq dona')
+        : (piece === 'B' ? 'qora dama' : 'qora dona');
+      return `<button class="${classes}" type="button" data-a="gameSquare" data-v="${index}"
+        aria-label="${row + 1}-qator, ${column + 1}-ustun, ${label}" aria-pressed="${selectedGameSquare === index}" ${enabled ? '' : 'disabled'}>
+        ${piece ? `<span class="checkers-piece ${piece.toLowerCase() === 'w' ? 'white-piece' : 'black-piece'} ${piece === piece.toUpperCase() ? 'king' : ''}">${piece === piece.toUpperCase() ? '♛' : ''}</span>` : ''}
+      </button>`;
+    }).join('')}
+  </div>`;
+}
 
 function renderMusicTracks() {
   musicTrackList.innerHTML = MUSIC.map(track => {
@@ -231,12 +332,57 @@ function profile() {
 
 const screens = {
   home() {
+    stopGamePolling();
     show(`${profile()}
     <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
     <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
+    <button class="btn line" data-a="games">🎮 O‘yinlar</button>
     <h2>Mening testlarim</h2>
     ${me.quizzes.map(q => `<button class="card row quiz-row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
     <div class="gap"></div>${tree()}`);
+  },
+  games() {
+    stopGamePolling();
+    show(`${back}<h1>🎮 O‘yinlar</h1>
+    <div class="hero"><h2>♟ Shashka</h2>
+      <p>Do‘sting bilan online 1v1 o‘yna. Xona ochib, maxsus havolani ulash.</p>
+      <button class="btn gold" data-a="createGame">Yangi xona ochish</button>
+    </div>
+    ${activeGame ? '<button class="btn" data-a="resumeGame">♟ Joriy o‘yinga qaytish</button>' : ''}
+    <label class="muted" for="checkers-code">Do‘sting yuborgan xona kodini kiriting</label>
+    <input id="checkers-code" class="field" maxlength="16" autocomplete="off" placeholder="Xona kodi">
+    <button class="btn line" data-a="joinGameByCode">Xonaga qo‘shilish</button>
+    <div class="gap"></div>${tree()}`);
+  },
+  checkers() {
+    if (!activeGame) return screens.games();
+    const whiteName = activeGame.players.white.name;
+    const blackName = activeGame.players.black?.name || 'Do‘st kutilmoqda';
+    const turnText = activeGame.status === 'waiting'
+      ? 'Do‘stingiz xonaga qo‘shilishini kutyapmiz…'
+      : activeGame.status === 'finished'
+        ? `${activeGame.winner === 'w' ? whiteName : blackName} g‘olib bo‘ldi! 🎉`
+        : activeGame.turn === activeGame.color ? 'Sizning navbatingiz' : 'Raqibingiz yurmoqda…';
+    const invite = activeGame.status === 'waiting'
+      ? `<div class="card invite-card">
+          <b>Do‘stingizni xonaga taklif qiling</b>
+          <span class="muted">Bir martalik xona kodi</span>
+          <code>${esc(activeGame.code)}</code>
+          <input class="field" value="${esc(checkersInviteLink(activeGame.code))}" readonly aria-label="Taklif havolasi">
+          <button class="btn gold" data-a="copyGameInvite">Havolani nusxalash</button>
+          <button class="btn line" data-a="shareGameInvite">Do‘stga yuborish</button>
+        </div>`
+      : '';
+    const winner = activeGame.winner === 'w' ? whiteName : blackName;
+    show(`${back}<h1>♟ Shashka</h1>
+      <div class="checkers-players">
+        <span>${esc(whiteName)} · Oq</span><span>${esc(blackName)} · Qora</span>
+      </div>
+      <div class="card center checkers-status">${esc(turnText)}</div>
+      ${checkersBoard()}
+      ${activeGame.status === 'finished' ? `<div class="card center">${esc(winner)} g‘alaba qozondi!</div>` : ''}
+      ${invite}
+      <button class="btn line" data-a="games">O‘yinlar bo‘limi</button>`);
   },
   list() {
     const n = quiz.questions.length, locked = quiz.results.length > 0;
@@ -323,12 +469,42 @@ async function openQuiz(id) {
   else quiz.result ? screens.result(quiz.result) : screens.invite();
 }
 async function home() { me = await api('me'); screens.home(); }
+function showActiveCheckersGame(game) {
+  activeGame = game;
+  selectedGameSquare = null;
+  rememberGameCode(game.code);
+  screens.checkers();
+  scheduleGamePolling();
+}
+async function joinCheckersRoom(code) {
+  showActiveCheckersGame(await api('game-join', { code }));
+}
 async function boot() {
   if (!(tg && tg.initData)) { // brauzerda ochilsa: faqat ko'rinish
     me = { name: 'Aziz', quizzes: [] }; screens.home();
     return toast('Ko‘rish rejimi: saqlash faqat Telegram ichida ishlaydi');
   }
+  if (launchGame && launchRoomCode) {
+    try {
+      await joinCheckersRoom(launchRoomCode);
+    } catch (error) {
+      me = await api('me');
+      screens.games();
+      toast(error.message);
+    }
+    return;
+  }
   if (startId) return openQuiz(startId);
+  const savedCode = savedGameCode();
+  if (savedCode) {
+    try {
+      showActiveCheckersGame(await api('game-state', { code: savedCode }));
+      return;
+    } catch (error) {
+      forgetGameCode();
+      console.warn('Could not resume the saved checkers room:', error.message);
+    }
+  }
   me = await api('me'); screens.home();
 }
 
@@ -365,6 +541,57 @@ async function saveQuestion(finish = false) {
 
 const actions = {
   boot, home, list: screens.list, share: screens.share, rating: screens.rating,
+  games: screens.games,
+  async createGame() {
+    showActiveCheckersGame(await api('game-create'));
+  },
+  async resumeGame() {
+    const code = activeGame?.code || savedGameCode();
+    if (!code) return screens.games();
+    showActiveCheckersGame(await api('game-state', { code }));
+  },
+  async joinGameByCode() {
+    const code = document.getElementById('checkers-code').value.trim();
+    if (!code) return toast('Xona kodini kiriting.');
+    await joinCheckersRoom(code);
+  },
+  async gameSquare(value) {
+    const index = Number(value);
+    const move = activeGame.legalMoves.find(
+      candidate => candidate.from === selectedGameSquare && candidate.to === index
+    );
+    if (move) {
+      activeGame = await api('game-move', {
+        code: activeGame.code,
+        from: move.from,
+        to: move.to
+      });
+      selectedGameSquare = null;
+      screens.checkers();
+      scheduleGamePolling();
+      return;
+    }
+    selectedGameSquare = activeGame.legalMoves.some(candidate => candidate.from === index)
+      ? index
+      : null;
+    screens.checkers();
+  },
+  async copyGameInvite() {
+    const url = checkersInviteLink(activeGame.code);
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('Taklif havolasi nusxalandi.');
+    } catch {
+      toast('Havolani yuqoridagi maydondan nusxalang.');
+    }
+  },
+  shareGameInvite() {
+    const url = checkersInviteLink(activeGame.code);
+    const shareUrl = 'https://t.me/share/url?url=' + encodeURIComponent(url) +
+      '&text=' + encodeURIComponent('Shashka o‘ynaymizmi? Xonamga qo‘shil!');
+    if (tg) tg.openTelegramLink(shareUrl);
+    else window.open(shareUrl, '_blank');
+  },
   new() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
   open: openQuiz,
   async deleteQuiz(id) {
