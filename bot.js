@@ -274,12 +274,14 @@ async function handleApi(action, body, user) {
     if (previous) {
       return {
         role: 'guest',
+        id: quiz._id,
         result: { score: previous.score, total: quiz.questions.length },
         ...botInfo()
       };
     }
     return {
       role: 'guest',
+      id: quiz._id,
       owner: quiz.owner,
       questions: quiz.questions.map(({ text, options }) => ({ text, options })),
       ...botInfo()
