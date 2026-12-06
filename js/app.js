@@ -350,7 +350,7 @@ const screens = {
         <p>${count >= goal ? 'Siz 5 ta do‘stni taklif qildingiz.' : `${goal - count} ta do‘st qoldi`}</p>
       </div>
       <div class="referral-actions">
-        <button class="btn gold" data-a="shareReferral">Do‘stlarga yuborish</button>
+        <button class="btn gold" data-a="shareReferralStory">Story qo‘yish</button>
         <button class="btn" data-a="shareReferralGroup">Guruhga ulashish</button>
         <button class="btn line" data-a="copyReferral">Havolani nusxalash</button>
       </div>`);
@@ -422,10 +422,21 @@ const actions = {
     (navigator.clipboard ? navigator.clipboard.writeText(referralLink()) : Promise.reject())
       .then(() => toast('Taklif havolasi nusxalandi'), () => toast('Havolani qo‘lda nusxalang'));
   },
-  shareReferral() {
+  shareReferralStory() {
+    const mediaUrl = new URL('assets/referral-story.png', location.href).toString();
+    if (tg && typeof tg.shareToStory === 'function') {
+      tg.shareToStory(mediaUrl, {
+        text: 'Meni bilasanmi?',
+        widget_link: {
+          url: referralLink(),
+          name: 'Botni ochish'
+        }
+      });
+      return;
+    }
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +
       '&text=' + encodeURIComponent('Meni bilasanmi? Botni och va 5 do‘stga taklif qil!');
-    tg ? tg.openTelegramLink(url) : window.open(url, '_blank');
+    window.open(url, '_blank');
   },
   shareReferralGroup() {
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +

@@ -80,6 +80,7 @@ const STATIC_FILES = new Map([
   ['/js/holiday.js', path.join(ROOT, 'js', 'holiday.js')],
   ['/js/templates.js', path.join(ROOT, 'js', 'templates.js')],
   ['/images/banner.png', path.join(ROOT, 'images', 'banner.png')],
+  ['/assets/referral-story.png', path.join(ROOT, 'assets', 'referral-story.png')],
   ['/images/new-year-2027.png', path.join(ROOT, 'images', 'new-year-2027.png')],
   ['/images/corner-top-left.png', path.join(ROOT, 'images', 'corner-top-left.png')],
   ['/images/corner-bottom-right.png', path.join(ROOT, 'images', 'corner-bottom-right.png')],
