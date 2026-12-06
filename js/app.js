@@ -144,6 +144,15 @@ function renderMusicTracks() {
   }).join('');
 }
 
+function updateMusicToggle() {
+  const isPlaying = !musicAudio.paused;
+  const label = isPlaying ? 'Musiqa yoqilgan — o‘chirish' : 'Musiqani yoqish';
+  musicToggle.textContent = isPlaying ? '♫' : '♪';
+  musicToggle.setAttribute('aria-label', label);
+  musicToggle.title = label;
+  musicToggle.dataset.state = isPlaying ? 'playing' : 'paused';
+}
+
 function setMusicPanel(open) {
   musicOverlay.hidden = !open;
   document.body.classList.toggle('music-open', open);
@@ -176,6 +185,7 @@ async function selectMusic(id) {
     await musicAudio.play();
     playingTrackId = id;
     renderMusicTracks();
+    updateMusicToggle();
   } catch (error) {
     if (error.name === 'NotAllowedError') toast('Brauzer avtomatik ijroni blokladi. Musiqani boshlash uchun trekni bosing.');
     else if (!audioFailureReported) toast(`${track.title} musiqasini ijro etib bo‘lmadi.`);
@@ -204,11 +214,13 @@ musicMute.addEventListener('click', event => {
 musicAudio.addEventListener('pause', () => {
   playingTrackId = null;
   renderMusicTracks();
+  updateMusicToggle();
   saveMusicPreferences();
 });
 musicAudio.addEventListener('ended', () => {
   playingTrackId = null;
   renderMusicTracks();
+  updateMusicToggle();
   saveMusicPreferences();
 });
 musicAudio.addEventListener('error', () => {
@@ -217,8 +229,10 @@ musicAudio.addEventListener('error', () => {
   audioFailureReported = true;
   playingTrackId = null;
   renderMusicTracks();
+  updateMusicToggle();
   toast(`${track.title} musiqasini yuklab yoki ijro etib bo‘lmadi.`);
 });
+updateMusicToggle();
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !musicOverlay.hidden) setMusicPanel(false);
 });
@@ -244,7 +258,7 @@ function referralProgress() {
   const circles = Array.from({ length: goal }, (_, index) => {
     const referral = referrals[index];
     const initial = referral ? Array.from(referral.name.trim())[0] || 'D' : '';
-    return `<span class="referral-avatar ${referral ? 'filled' : ''}" title="${esc(referral?.name || 'Taklif kutyapti')}">${esc(initial)}</span>`;
+    return `<span class="referral-avatar ${referral ? 'filled' : ''}" title="${esc(referral?.name || 'Do‘st taklif qilish uchun bosing')}" aria-label="${esc(referral?.name || 'Bo‘sh — do‘st taklif qiling')}">${esc(referral ? initial : '+')}</span>`;
   }).join('');
   return `<div class="referral-card" data-a="referrals">
     <div class="referral-card-head"><b>Do‘stlarni taklif qilish</b><span>${count}/${goal}</span></div>
@@ -260,6 +274,7 @@ const screens = {
     ${referralProgress()}
     <h2>Mening testlarim</h2>
     ${me.quizzes.map(q => `<button class="card row quiz-row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
+    ${me.quizzes.length ? '<div class="scroll-cue" aria-hidden="true"><span>›</span> Pastga surish mumkin</div>' : ''}
     <div class="gap"></div>${tree()}`);
   },
   list() {
@@ -335,7 +350,7 @@ const screens = {
       const referral = referrals[index];
       const initial = referral ? Array.from(referral.name.trim())[0] || 'D' : '';
       return `<div class="referral-step ${referral ? 'active' : ''}">
-        <span class="referral-avatar ${referral ? 'filled' : ''}">${esc(initial || String(index + 1))}</span>
+        <span class="referral-avatar ${referral ? 'filled' : ''}">${esc(referral ? initial : '+')}</span>
         <span>${esc(referral?.name || 'Kutilyapti')}</span>
       </div>`;
     }).join('');
