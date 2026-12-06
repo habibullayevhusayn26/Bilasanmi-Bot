@@ -268,9 +268,11 @@ async function notifyQuizOwner(quiz, user, score) {
   }
 }
 
-async function registerUser(user) {
+async function registerUser(user, startPayload = '') {
+  const referralId = /^ref_(.+)$/.exec(startPayload)?.[1] || '';
   return registerNewUser(user, {
     users,
+    referralId,
     onNewSubscriber: (newUser) => subscriberNotifier.enqueue(newUser)
   });
 }
@@ -304,8 +306,17 @@ async function handleApi(action, body, user) {
       { ownerId: user.id },
       { projection: { _id: 1, title: 1, questions: 1, published: 1, results: 1 } }
     ).sort({ createdAt: -1 }).toArray();
+    const referrals = await users.find(
+      { referredBy: user.id },
+      { projection: { name: 1 } }
+    ).limit(5).toArray();
     return {
+      id: user.id,
       name: user.name,
+      referrals: referrals.map((referral) => ({
+        id: referral._id,
+        name: referral.name || 'Do‘st'
+      })),
       quizzes: userQuizzes.map((quiz) => ({
         id: quiz._id,
         title: quiz.title,
@@ -500,7 +511,7 @@ const server = createServer(async (request, response) => {
     }
     const body = await readJson(request);
     const user = authenticate(request.headers['x-init-data']);
-    await registerUser(user);
+    await registerUser(user, start[1] || '');
     await requireChannelMembership(user);
     const result = await handleApi(url.pathname.slice('/api/'.length), body, user);
     return sendJson(response, 200, result);
@@ -558,6 +569,12 @@ function appLink(quizId) {
   return url.toString();
 }
 
+function referralAppLink(userId) {
+  const url = new URL(WEB_APP_URL);
+  url.searchParams.set('startapp', `ref_${userId}`);
+  return url.toString();
+}
+
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"]/g, (char) => ({
     '&': '&amp;',
@@ -592,6 +609,16 @@ function startKeyboard(quizId) {
 
 async function sendStart(message, user, startPayload) {
   const name = escapeHtml(user.name);
+  const referralInvite = startPayload?.match(/^ref_(.+)$/)?.[1];
+  if (referralInvite) {
+    return telegramApi('sendPhoto', {
+      chat_id: message.chat.id,
+      photo: new URL('/images/banner.png', WEB_APP_URL).toString(),
+      caption: `🎁 <b>${name}, do‘sting sizni botga taklif qildi!</b>\n\nDo‘stlaring seni qanchalik yaxshi bilishini tekshirish uchun ilovani oching.`,
+      parse_mode: 'HTML',
+      reply_markup: startKeyboard()
+    });
+  }
   const quizId = startPayload;
   const caption = quizId
     ? `🎄 <b>Meni bilasanmi? · 2027</b>\n\nSalom, <b>${name}</b>!\n\n` +

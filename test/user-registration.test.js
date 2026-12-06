@@ -53,3 +53,20 @@ test('does not wait for notification delivery before returning', async () => {
 
   assert.equal(result, true);
 });
+
+test('stores the referral id only for a new subscriber', async () => {
+  let update;
+  await registerUser({ id: 'child', name: 'Aziz' }, {
+    users: {
+      async updateOne(filter, payload) {
+        update = { filter, payload };
+        return { upsertedCount: 1 };
+      }
+    },
+    referralId: 'parent',
+    onNewSubscriber() {}
+  });
+
+  assert.deepEqual(update.filter, { _id: 'child' });
+  assert.equal(update.payload.$setOnInsert.referredBy, 'parent');
+});

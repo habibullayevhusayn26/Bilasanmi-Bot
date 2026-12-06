@@ -130,6 +130,7 @@ const pct = (s, n) => Math.round(s * 100 / n);
 const back = '<button class="link" data-a="home" style="align-self:flex-start">‹ Bosh sahifa</button>';
 const hasCorrectAnswer = question => Number.isInteger(question.right) &&
   question.right >= 0 && question.right < question.options.length;
+const referralLink = () => `https://t.me/${bot}?start=ref_${me.id}`;
 
 
 function renderMusicTracks() {
@@ -236,11 +237,27 @@ function profile() {
   </div>`;
 }
 
+function referralProgress() {
+  const referrals = me?.referrals || [];
+  const count = referrals.length;
+  const goal = 5;
+  const circles = Array.from({ length: goal }, (_, index) => {
+    const referral = referrals[index];
+    const initial = referral ? Array.from(referral.name.trim())[0] || 'D' : '';
+    return `<span class="referral-avatar ${referral ? 'filled' : ''}" title="${esc(referral?.name || 'Taklif kutyapti')}">${esc(initial)}</span>`;
+  }).join('');
+  return `<div class="referral-card" data-a="referrals">
+    <div class="referral-card-head"><b>Do‘stlarni taklif qilish</b><span>${count}/${goal}</span></div>
+    <div class="referral-avatars">${circles}</div>
+  </div>`;
+}
+
 const screens = {
   home() {
     show(`${profile()}
     <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
     <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
+    ${referralProgress()}
     <h2>Mening testlarim</h2>
     ${me.quizzes.map(q => `<button class="card row quiz-row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
     <div class="gap"></div>${tree()}`);
@@ -310,6 +327,34 @@ const screens = {
     <div class="gap"></div>${tree()}<button class="btn" data-a="share">Do‘st taklif qilish</button><button class="btn line" data-a="list">Savollarni ko‘rish</button>
     ${quiz.id ? `<button class="btn danger" data-a="deleteQuiz" data-v="${esc(quiz.id)}">🗑️ Testni o‘chirish</button>` : ''}`);
   },
+  referrals() {
+    const referrals = me?.referrals || [];
+    const count = referrals.length;
+    const goal = 5;
+    const circles = Array.from({ length: goal }, (_, index) => {
+      const referral = referrals[index];
+      const initial = referral ? Array.from(referral.name.trim())[0] || 'D' : '';
+      return `<div class="referral-step ${referral ? 'active' : ''}">
+        <span class="referral-avatar ${referral ? 'filled' : ''}">${esc(initial || String(index + 1))}</span>
+        <span>${esc(referral?.name || 'Kutilyapti')}</span>
+      </div>`;
+    }).join('');
+    show(`${back}
+      <h1 class="center">Do‘stlarni taklif qilish</h1>
+      <p class="center muted">5 ta do‘stni botga taklif qiling va Yangi yil bonusini oching.</p>
+      <div class="referral-progress"><i style="width:${Math.min(100, count * 100 / goal)}%"></i></div>
+      <div class="referral-list">${circles}</div>
+      <div class="hero center referral-bonus ${count >= goal ? 'unlocked' : ''}">
+        <h2>${count >= goal ? 'BONUS ochildi!' : 'Yangi yil bonusi'}</h2>
+        <div class="bonus-gift">🎁</div>
+        <p>${count >= goal ? 'Siz 5 ta do‘stni taklif qildingiz.' : `${goal - count} ta do‘st qoldi`}</p>
+      </div>
+      <div class="referral-actions">
+        <button class="btn gold" data-a="shareReferral">Do‘stlarga yuborish</button>
+        <button class="btn" data-a="shareReferralGroup">Guruhga ulashish</button>
+        <button class="btn line" data-a="copyReferral">Havolani nusxalash</button>
+      </div>`);
+  },
   answers(i) {
     const r = quiz.results[i];
     show(`<h1>${esc(r.name)} javoblari</h1><div class="muted">${r.score} / ${quiz.questions.length} to‘g‘ri</div>
@@ -332,7 +377,7 @@ async function openQuiz(id) {
 async function home() { me = await api('me'); screens.home(); }
 async function boot() {
   if (!(tg && tg.initData)) { // brauzerda ochilsa: faqat ko'rinish
-    me = { name: 'Aziz', quizzes: [] }; screens.home();
+    me = { id: 'demo', name: 'Aziz', referrals: [], quizzes: [] }; screens.home();
     return toast('Ko‘rish rejimi: saqlash faqat Telegram ichida ishlaydi');
   }
   if (startId) return openQuiz(startId);
@@ -372,6 +417,21 @@ async function saveQuestion(finish = false) {
 
 const actions = {
   boot, home, list: screens.list, share: screens.share, rating: screens.rating,
+  referrals: screens.referrals,
+  copyReferral() {
+    (navigator.clipboard ? navigator.clipboard.writeText(referralLink()) : Promise.reject())
+      .then(() => toast('Taklif havolasi nusxalandi'), () => toast('Havolani qo‘lda nusxalang'));
+  },
+  shareReferral() {
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +
+      '&text=' + encodeURIComponent('Meni bilasanmi? Botni och va 5 do‘stga taklif qil!');
+    tg ? tg.openTelegramLink(url) : window.open(url, '_blank');
+  },
+  shareReferralGroup() {
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +
+      '&text=' + encodeURIComponent('Yangi yil archingni ochamiz! Ushbu botga qo‘shil!');
+    tg ? tg.openTelegramLink(url) : window.open(url, '_blank');
+  },
   new() { quiz = { id: null, title: 'Meni bilasanmi?', questions: [], results: [], published: false }; screens.list(); },
   open: openQuiz,
   async deleteQuiz(id) {

@@ -1,8 +1,12 @@
-export async function registerUser(user, { users, onNewSubscriber, logger = console }) {
+export async function registerUser(user, { users, onNewSubscriber, referralId = '', logger = console }) {
   const now = new Date();
+  const update = { $set: { name: user.name, lastSeen: now, blocked: false }, $setOnInsert: { firstSeen: now } };
+  if (referralId && referralId !== user.id) {
+    update.$setOnInsert.referredBy = referralId;
+  }
   const result = await users.updateOne(
     { _id: user.id },
-    { $set: { name: user.name, lastSeen: now, blocked: false }, $setOnInsert: { firstSeen: now } },
+    update,
     { upsert: true }
   );
   if (!result.upsertedCount) return false;
