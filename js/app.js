@@ -441,10 +441,6 @@ const actions = {
   },
   shareReferralFriend() {
     const text = `🎁 Yangi yil bonusi!\n\n“Meni bilasanmi?” botiga qo‘shil, mening do‘stlarim orasidagi o‘rnini bilib ko‘r:\n${referralLink()}`;
-    if (tg && typeof tg.switchInlineQuery === 'function') {
-      tg.switchInlineQuery(text, ['users', 'groups', 'channels']);
-      return;
-    }
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +
       '&text=' + encodeURIComponent(text);
     tg ? tg.openTelegramLink(url) : window.open(url, '_blank');
