@@ -65,6 +65,7 @@ const app = document.getElementById('app');
 let me, bot, quiz, draft, editing, play, busy = false;
 const launchParams = new URLSearchParams(location.search);
 const startId = launchParams.get('quiz') || '';
+const launchLetterId = launchParams.get('letter') || '';
 const musicToggle = document.getElementById('music-toggle');
 const musicOverlay = document.getElementById('music-overlay');
 const musicTrackList = document.getElementById('music-track-list');
@@ -272,6 +273,7 @@ const screens = {
     <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
     <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
     ${referralProgress()}
+    <button class="btn line" data-a="letters">💌 Yopiq maktublar${me.receivedLetters?.length ? ` · ${me.receivedLetters.length}` : ''}</button>
     <h2>Mening testlarim</h2>
     ${me.quizzes.map(q => `<button class="card row quiz-row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
     ${me.quizzes.length ? '<div class="scroll-cue" aria-hidden="true"><span>›</span> Pastga surish mumkin</div>' : ''}
@@ -371,6 +373,43 @@ const screens = {
         <button class="btn line" data-a="copyReferral">Havolani nusxalash</button>
       </div>`);
   },
+  letters() {
+    const received = me?.receivedLetters || [];
+    const sent = me?.sentLetters || [];
+    const now = Date.now();
+    const cards = received.map(letter => {
+      const unlocked = new Date(letter.unlockAt).getTime() <= now;
+      const unlockText = new Date(letter.unlockAt).toLocaleString('uz-UZ', {
+        timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+      });
+      return `<button class="card letter-card ${unlocked ? 'unlocked' : 'sealed'}" data-a="${unlocked ? 'openLetter' : 'letterLocked'}" data-v="${esc(letter.id)}">
+        <span class="letter-icon">${unlocked ? '💌' : '🔒'}</span>
+        <span><b>${esc(letter.senderName)} maktubi</b><br><span class="muted">${unlocked ? 'Ochishga tayyor' : `${unlockText} da ochiladi`}</span></span>
+      </button>`;
+    }).join('');
+    show(`${back}
+      <h1 class="center">Yopiq maktublar</h1>
+      <p class="center muted">Maktublar 31-dekabr soat 23:59 da birgalikda ochiladi.</p>
+      ${cards || '<div class="card center muted">Hali maktub kelmadi.</div>'}
+      ${sent.length ? `<h2>Yuborgan maktublarim</h2>${sent.map(letter => `<div class="card"><b>${letter.recipientCount} do‘stga yuborildi</b><div class="muted">31-dekabr 23:59 da ochiladi</div></div>`).join('')}` : ''}
+      <button class="btn gold" data-a="letterForm">Do‘stlarga maktub yozish</button>`);
+  },
+  letterForm() {
+    show(`${back}
+      <h1>Maktub yozing</h1>
+      <p class="muted">Maktub yozgan do‘stlaringizga yuboriladi. Matn 31-dekabr soat 23:59 gacha yashirin qoladi.</p>
+      <textarea id="letter-text" class="field letter-text" rows="8" maxlength="1000" placeholder="Do‘stlarga Yangi yil maktubi…" aria-label="Maktub matni"></textarea>
+      <div class="muted"><span id="letter-count">0</span>/1000 belgi</div>
+      <button class="btn gold" data-a="sendLetter">Maktubni yuborish</button>`);
+  },
+  openLetter(id) {
+    const letter = (me?.receivedLetters || []).find(item => item.id === id);
+    if (!letter) return toast('Maktub topilmadi.');
+    if (!letter.unlocked) return toast('Maktub hali ochilmagan.');
+    show(`${back}<h1 class="center">${esc(letter.senderName)} maktubi</h1>
+      <div class="card letter-content">${esc(letter.text).replace(/\n/g, '<br>')}</div>
+      <button class="btn" data-a="letters">Maktublarga qaytish</button>`);
+  },
   answers(i) {
     const r = quiz.results[i];
     show(`<h1>${esc(r.name)} javoblari</h1><div class="muted">${r.score} / ${quiz.questions.length} to‘g‘ri</div>
@@ -393,11 +432,15 @@ async function openQuiz(id) {
 async function home() { me = await api('me'); screens.home(); }
 async function boot() {
   if (!(tg && tg.initData)) { // brauzerda ochilsa: faqat ko'rinish
-    me = { id: 'demo', name: 'Aziz', referrals: [], quizzes: [] }; screens.home();
+    me = { id: 'demo', name: 'Aziz', referrals: [], receivedLetters: [], sentLetters: [], quizzes: [] }; screens.home();
     return toast('Ko‘rish rejimi: saqlash faqat Telegram ichida ishlaydi');
   }
   if (startId) return openQuiz(startId);
-  me = await api('me'); screens.home();
+  me = await api('me');
+  if (launchLetterId) {
+    if (me.receivedLetters?.some(letter => letter.id === launchLetterId)) return screens.openLetter(launchLetterId);
+  }
+  screens.home();
 }
 
 // Serverga saqlaydi; xato bo'lsa eski holat qoladi
@@ -434,6 +477,18 @@ async function saveQuestion(finish = false) {
 const actions = {
   boot, home, list: screens.list, share: screens.share, rating: screens.rating,
   referrals: screens.referrals,
+  letters: screens.letters,
+  letterForm: screens.letterForm,
+  openLetter(id) { screens.openLetter(String(id)); },
+  letterLocked() { toast('Maktub 31-dekabr 23:59 da ochiladi.'); },
+  async sendLetter() {
+    const text = document.getElementById('letter-text')?.value.trim();
+    if (!text) return toast('Maktub matnini yozing.');
+    const result = await api('letter-send', { text });
+    me = await api('me');
+    screens.letters();
+    toast(`${result.recipientCount} do‘stga maktub yuborildi.`);
+  },
   copyReferral() {
     (navigator.clipboard ? navigator.clipboard.writeText(referralLink()) : Promise.reject())
       .then(() => toast('Taklif havolasi nusxalandi'), () => toast('Havolani qo‘lda nusxalang'));
@@ -540,6 +595,12 @@ app.addEventListener('change', e => {
   if (e.target.id !== 'title') return;
   quiz.title = e.target.value.trim() || 'Meni bilasanmi?';
   if (quiz.id) store(quiz.questions).catch(err => toast(err.message));
+});
+app.addEventListener('input', e => {
+  if (e.target.id === 'letter-text') {
+    const counter = document.getElementById('letter-count');
+    if (counter) counter.textContent = String(e.target.value.length);
+  }
 });
 
 show('<div class="gap"></div><p class="center">Yuklanmoqda… ❄️</p><button class="btn line" data-a="boot">Qayta urinish</button><div class="gap"></div>');

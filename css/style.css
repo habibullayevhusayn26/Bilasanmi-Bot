@@ -91,6 +91,12 @@ button.row{cursor:pointer}
 .referral-bonus.unlocked p{color:#12303D}
 .bonus-gift{font-size:54px;line-height:1;filter:drop-shadow(0 5px 8px #0005)}
 .referral-actions{display:grid;gap:10px}
+.letter-text{min-height:180px;resize:vertical;line-height:1.55}
+.letter-card{width:100%;display:flex;align-items:center;gap:12px;border:0;text-align:left;cursor:pointer}
+.letter-card.sealed{background:linear-gradient(145deg,#EEF6F9,#C9DDE7)}
+.letter-card.unlocked{background:linear-gradient(145deg,#FFF8DE,#FFD27A)}
+.letter-icon{width:42px;height:42px;display:grid;place-items:center;font-size:25px}
+.letter-content{min-height:220px;font-size:18px;line-height:1.7;white-space:normal}
 .scroll-cue{display:flex;align-items:center;justify-content:center;gap:6px;margin:-2px 0 2px;color:#D1E5EC;font-size:13px;animation:scroll-nudge 1.8s ease-in-out infinite}
 .scroll-cue span{display:inline-block;transform:rotate(90deg);font-size:22px}
 @keyframes scroll-nudge{50%{transform:translateY(4px);opacity:.7}}

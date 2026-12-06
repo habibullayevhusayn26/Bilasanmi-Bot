@@ -187,12 +187,14 @@ let quizzes;
 let users;
 let channels;
 let broadcasts;
+let letters;
 let botUsername = '';
 let botId;
 let adminPanel;
 let subscriberNotifier;
 const adminStates = new Map();
 let broadcastJob = null;
+let letterJob = null;
 let shuttingDown = false;
 
 function ownerQuiz(quiz) {
@@ -278,6 +280,13 @@ async function registerUser(user, startPayload = '') {
   });
 }
 
+function nextLetterUnlock(now = new Date()) {
+  const year = now.getUTCFullYear();
+  let unlockAt = new Date(Date.UTC(year, 11, 31, 18, 59, 0));
+  if (now >= unlockAt) unlockAt = new Date(Date.UTC(year + 1, 11, 31, 18, 59, 0));
+  return unlockAt;
+}
+
 async function requireChannelMembership(user) {
   const required = await channels.find({}).toArray();
   const memberships = await Promise.all(required.map(async (channel) => {
@@ -311,6 +320,15 @@ async function handleApi(action, body, user) {
       { referredBy: user.id },
       { projection: { name: 1 } }
     ).limit(5).toArray();
+    const now = new Date();
+    const receivedLetters = await letters.find(
+      { recipientIds: user.id },
+      { projection: { senderId: 1, senderName: 1, text: 1, unlockAt: 1, createdAt: 1 } }
+    ).sort({ createdAt: -1 }).toArray();
+    const sentLetters = await letters.find(
+      { senderId: user.id },
+      { projection: { recipientIds: 1, text: 1, unlockAt: 1, createdAt: 1 } }
+    ).sort({ createdAt: -1 }).toArray();
     return {
       id: user.id,
       name: user.name,
@@ -325,8 +343,60 @@ async function handleApi(action, body, user) {
         published: quiz.published,
         attempts: quiz.results.length
       })),
+      receivedLetters: receivedLetters.map((letter) => ({
+        id: letter._id,
+        senderName: letter.senderName,
+        unlockAt: letter.unlockAt,
+        text: letter.unlockAt <= now ? letter.text : null,
+        unlocked: letter.unlockAt <= now
+      })),
+      sentLetters: sentLetters.map((letter) => ({
+        id: letter._id,
+        recipientCount: letter.recipientIds.length,
+        unlockAt: letter.unlockAt,
+        createdAt: letter.createdAt
+      })),
       ...botInfo()
     };
+  }
+
+  if (action === 'letter-send') {
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (text.length < 1 || text.length > 1000) {
+      throw new HttpError(400, 'Maktub 1–1000 belgidan iborat bo‘lsin.');
+    }
+    const referrals = await users.find(
+      { referredBy: user.id },
+      { projection: { _id: 1 } }
+    ).toArray();
+    if (!referrals.length) {
+      throw new HttpError(400, 'Avval do‘stlarni botga taklif qiling.');
+    }
+    const recipientIds = [...new Set(referrals.map((referral) => String(referral._id)))];
+    const unlockAt = nextLetterUnlock(new Date());
+    const letter = {
+      _id: randomBytes(9).toString('hex'),
+      senderId: user.id,
+      senderName: user.name,
+      recipientIds,
+      text,
+      unlockAt,
+      createdAt: new Date(),
+      deliveredIds: []
+    };
+    await letters.insertOne(letter);
+    for (const recipientId of recipientIds) {
+      try {
+        await telegramApi('sendMessage', {
+          chat_id: recipientId,
+          text: `💌 ${escapeHtml(user.name)} sizga yopiq Yangi yil maktubi qoldirdi.\n\nMaktub 31-dekabr kuni soat 23:59 da ochiladi.`,
+          parse_mode: 'HTML'
+        });
+      } catch (error) {
+        console.error(`Could not notify letter recipient ${recipientId}:`, error.message);
+      }
+    }
+    return { sent: true, unlockAt, recipientCount: recipientIds.length, ...botInfo() };
   }
 
   if (action === 'open') {
@@ -727,6 +797,42 @@ async function handleTelegramUpdate(update) {
   await sendStart(message, user, start[1]);
 }
 
+async function deliverUnlockedLetters() {
+  if (!letters) return;
+  const now = new Date();
+  const pending = await letters.find({
+    unlockAt: { $lte: now },
+    $expr: { $gt: [{ $size: '$recipientIds' }, { $size: { $ifNull: ['$deliveredIds', []] } }] }
+  }).toArray();
+  for (const letter of pending) {
+    const deliveredIds = Array.isArray(letter.deliveredIds) ? letter.deliveredIds : [];
+    for (const recipientId of letter.recipientIds) {
+      if (deliveredIds.includes(recipientId)) continue;
+      try {
+        const letterUrl = new URL(appLink());
+        letterUrl.searchParams.set('letter', letter._id);
+        await telegramApi('sendMessage', {
+          chat_id: recipientId,
+          text: `🎁 Yangi yil maktubi ochildi!\n\n${escapeHtml(letter.senderName)} yuborgan yopiq maktubni ilovadan o‘qishingiz mumkin.`,
+          reply_markup: {
+            inline_keyboard: [[{
+              text: 'Maktubni ochish',
+              web_app: { url: letterUrl.toString() },
+              style: 'primary'
+            }]]
+          }
+        });
+        await letters.updateOne(
+          { _id: letter._id },
+          { $addToSet: { deliveredIds: recipientId } }
+        );
+      } catch (error) {
+        console.error(`Could not deliver unlocked letter ${letter._id} to ${recipientId}:`, error.message);
+      }
+    }
+  }
+}
+
 async function startTelegramBot() {
   const me = await telegramApi('getMe');
   botUsername = me.username;
@@ -747,6 +853,12 @@ async function startTelegramBot() {
     });
   } catch (error) {
     console.error('Could not set Telegram menu button:', error.message);
+  }
+  await deliverUnlockedLetters();
+  if (!letterJob) {
+    letterJob = setInterval(() => {
+      deliverUnlockedLetters().catch(error => console.error('Letter delivery job failed:', error.message));
+    }, 60 * 1000);
   }
   console.log(`Telegram bot @${botUsername} connected; long polling is active.`);
   let offset = 0;
@@ -776,6 +888,7 @@ async function startTelegramBot() {
 async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  if (letterJob) clearInterval(letterJob);
   console.log(`Shutting down (${signal}).`);
   const closeServer = new Promise((resolve) => {
     if (!server.listening) return resolve();
@@ -804,6 +917,7 @@ async function start() {
     users = database.collection('users');
     channels = database.collection('required_channels');
     broadcasts = database.collection('broadcasts');
+    letters = database.collection('letters');
     subscriberNotifier = createSubscriberNotifier({
       users,
       telegramApi,
@@ -814,7 +928,10 @@ async function start() {
       quizzes.createIndex({ 'results.userId': 1 }),
       users.createIndex({ firstSeen: 1 }),
       users.createIndex({ lastSeen: 1, blocked: 1 }),
-      broadcasts.createIndex({ createdAt: -1 })
+      broadcasts.createIndex({ createdAt: -1 }),
+      letters.createIndex({ unlockAt: 1 }),
+      letters.createIndex({ senderId: 1, createdAt: -1 }),
+      letters.createIndex({ recipientIds: 1, createdAt: -1 })
     ]);
   } catch (error) {
     await mongoClient.close();
