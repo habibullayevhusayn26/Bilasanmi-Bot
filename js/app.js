@@ -1,6 +1,6 @@
 const MIN = 5, MAX = 15;
 const tg = window.Telegram && window.Telegram.WebApp;
-if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#1F4051'); tg.setBackgroundColor('#1F4051'); } catch (e) {} }
+if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#09182F'); tg.setBackgroundColor('#09182F'); } catch (e) {} }
 
 const BASE_READY = [
   ['Sevimli rangim?', ['Ko‘k','Qizil','Qora','Oq']],
@@ -351,6 +351,7 @@ const screens = {
       </div>
       <div class="referral-actions">
         <button class="btn gold" data-a="shareReferralStory">Story qo‘yish</button>
+        <button class="btn" data-a="shareReferralFriend">Do‘stlarga yozish</button>
         <button class="btn" data-a="shareReferralGroup">Guruhga ulashish</button>
         <button class="btn line" data-a="copyReferral">Havolani nusxalash</button>
       </div>`);
@@ -437,6 +438,16 @@ const actions = {
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +
       '&text=' + encodeURIComponent('Meni bilasanmi? Botni och va 5 do‘stga taklif qil!');
     window.open(url, '_blank');
+  },
+  shareReferralFriend() {
+    const text = `🎁 Yangi yil bonusi!\n\n“Meni bilasanmi?” botiga qo‘shil, mening do‘stlarim orasidagi o‘rnini bilib ko‘r:\n${referralLink()}`;
+    if (tg && typeof tg.switchInlineQuery === 'function') {
+      tg.switchInlineQuery(text, ['users', 'groups', 'channels']);
+      return;
+    }
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +
+      '&text=' + encodeURIComponent(text);
+    tg ? tg.openTelegramLink(url) : window.open(url, '_blank');
   },
   shareReferralGroup() {
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink()) +
