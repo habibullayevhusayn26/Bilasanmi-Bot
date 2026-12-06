@@ -24,7 +24,6 @@ import {
   setLocalizedBotShortDescriptions
 } from './services/botDescriptions.js';
 import { createSubscriberNotifier } from './services/subscriberNotifications.js';
-import { createCheckersRoomService, CheckersRoomError } from './services/checkersRooms.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -187,7 +186,6 @@ let quizzes;
 let users;
 let channels;
 let broadcasts;
-let checkers;
 let botUsername = '';
 let botId;
 let adminPanel;
@@ -301,16 +299,6 @@ async function requireChannelMembership(user) {
 }
 
 async function handleApi(action, body, user) {
-  if (action === 'game-create') return { ...await checkers.create(user), ...botInfo() };
-  if (action === 'game-join') return { ...await checkers.join(user, body.code), ...botInfo() };
-  if (action === 'game-state') return { ...await checkers.getState(user.id, body.code), ...botInfo() };
-  if (action === 'game-move') {
-    return {
-      ...await checkers.move(user, body.code, body.from, body.to),
-      ...botInfo()
-    };
-  }
-
   if (action === 'me') {
     const userQuizzes = await quizzes.find(
       { ownerId: user.id },
@@ -521,7 +509,7 @@ const server = createServer(async (request, response) => {
       response.destroy(error);
       return;
     }
-    if (error instanceof HttpError || error instanceof CheckersRoomError) {
+    if (error instanceof HttpError) {
       const payload = { error: error.message };
       if (error.channels) payload.channels = error.channels;
       return sendJson(response, error.status, payload);
@@ -570,13 +558,6 @@ function appLink(quizId) {
   return url.toString();
 }
 
-function checkersAppLink(code) {
-  const url = new URL(appLink());
-  url.searchParams.set('game', 'checkers');
-  url.searchParams.set('room', code);
-  return url.toString();
-}
-
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"]/g, (char) => ({
     '&': '&amp;',
@@ -611,24 +592,6 @@ function startKeyboard(quizId) {
 
 async function sendStart(message, user, startPayload) {
   const name = escapeHtml(user.name);
-  const checkersInvite = startPayload?.match(/^shashka_([A-F0-9]{16})$/i);
-  if (checkersInvite) {
-    return telegramApi('sendPhoto', {
-      chat_id: message.chat.id,
-      photo: new URL('/images/banner.png', WEB_APP_URL).toString(),
-      caption: `♟ <b>Do‘stingiz sizni shashka o‘yiniga taklif qildi!</b>\n\n` +
-        'Xonaga qo‘shiling va do‘stingiz bilan online shashka o‘ynang.',
-      parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [[{
-          text: '♟ Xonaga qo‘shilish',
-          web_app: { url: checkersAppLink(checkersInvite[1].toUpperCase()) },
-          style: 'primary'
-        }]]
-      }
-    });
-  }
-
   const quizId = startPayload;
   const caption = quizId
     ? `🎄 <b>Meni bilasanmi? · 2027</b>\n\nSalom, <b>${name}</b>!\n\n` +
@@ -813,20 +776,17 @@ async function start() {
     users = database.collection('users');
     channels = database.collection('required_channels');
     broadcasts = database.collection('broadcasts');
-    const checkersCollection = database.collection('checkers_rooms');
     subscriberNotifier = createSubscriberNotifier({
       users,
       telegramApi,
       adminIds: ADMIN_IDS
     });
-    checkers = createCheckersRoomService({ rooms: checkersCollection });
     await Promise.all([
       quizzes.createIndex({ ownerId: 1, createdAt: -1 }),
       quizzes.createIndex({ 'results.userId': 1 }),
       users.createIndex({ firstSeen: 1 }),
       users.createIndex({ lastSeen: 1, blocked: 1 }),
-      broadcasts.createIndex({ createdAt: -1 }),
-      checkersCollection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+      broadcasts.createIndex({ createdAt: -1 })
     ]);
   } catch (error) {
     await mongoClient.close();

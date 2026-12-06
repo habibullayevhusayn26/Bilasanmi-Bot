@@ -15,8 +15,4 @@ npm start
 
 Bot profili nomi va qisqa tavsifi o‘zbek, rus, ingliz, turk, arab, qirg‘iz, qozoq va fors tillarida avtomatik sozlanadi. Telegram foydalanuvchining interfeys tiliga mos matnni ko‘rsatadi; boshqa tillar uchun o‘zbekcha standart matn ishlatiladi.
 
-### Online shashka
-
-Mini app’dagi `🎮 O‘yinlar` bo‘limidan 8×8 rus shashkasida xona ochib, bir martalik taklif havolasini do‘stga yuborish mumkin. Xona 24 soat faol bo‘ladi; yurishlar serverda tekshiriladi va taxta taxminan har 1,5 soniyada yangilanadi. Xona egasi oq, qo‘shilgan do‘st qora donalarda o‘ynaydi.
-
 Testlar: `npm test`.
