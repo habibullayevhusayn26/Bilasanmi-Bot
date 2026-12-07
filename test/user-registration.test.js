@@ -69,9 +69,10 @@ test('stores the referral id when a new subscriber is inserted', async () => {
 
   assert.deepEqual(update.filter, { _id: 'child' });
   assert.equal(update.payload.$setOnInsert.referredBy, 'parent');
+  assert.deepEqual(update.payload.$addToSet, { referredByIds: 'parent' });
 });
 
-test('adds an existing subscriber to the inviter without replacing an earlier inviter', async () => {
+test('adds an existing subscriber to multiple inviters', async () => {
   const updates = [];
   await registerUser({ id: 'child', name: 'Aziz' }, {
     users: {
@@ -83,10 +84,20 @@ test('adds an existing subscriber to the inviter without replacing an earlier in
     referralId: 'parent',
     onNewSubscriber() {}
   });
+  await registerUser({ id: 'child', name: 'Aziz' }, {
+    users: {
+      async updateOne(filter, payload) {
+        updates.push({ filter, payload });
+        return { upsertedCount: 0 };
+      }
+    },
+    referralId: 'another-parent',
+    onNewSubscriber() {}
+  });
 
   assert.equal(updates.length, 2);
-  assert.deepEqual(updates[1], {
-    filter: { _id: 'child', referredBy: { $in: [null, ''] } },
-    payload: { $set: { referredBy: 'parent' } }
-  });
+  assert.deepEqual(updates.map(({ payload }) => payload.$addToSet), [
+    { referredByIds: 'parent' },
+    { referredByIds: 'another-parent' }
+  ]);
 });

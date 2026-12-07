@@ -280,6 +280,15 @@ async function registerUser(user, startPayload = '') {
   });
 }
 
+function referralQuery(referrerId) {
+  return {
+    $or: [
+      { referredByIds: referrerId },
+      { referredBy: referrerId }
+    ]
+  };
+}
+
 function nextLetterUnlock(now = new Date()) {
   const year = now.getUTCFullYear();
   let unlockAt = new Date(Date.UTC(year, 11, 31, 18, 59, 0));
@@ -317,7 +326,7 @@ async function handleApi(action, body, user) {
       { projection: { _id: 1, title: 1, questions: 1, published: 1, results: 1 } }
     ).sort({ createdAt: -1 }).toArray();
     const referrals = await users.find(
-      { referredBy: user.id },
+      referralQuery(user.id),
       { projection: { name: 1 } }
     ).limit(5).toArray();
     const now = new Date();
@@ -366,7 +375,7 @@ async function handleApi(action, body, user) {
       throw new HttpError(400, 'Maktub 1–1000 belgidan iborat bo‘lsin.');
     }
     const referrals = await users.find(
-      { referredBy: user.id },
+      referralQuery(user.id),
       { projection: { _id: 1 } }
     ).toArray();
     if (!referrals.length) {
