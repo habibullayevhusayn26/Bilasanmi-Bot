@@ -582,7 +582,7 @@ const server = createServer(async (request, response) => {
     }
     const body = await readJson(request);
     const user = authenticate(request.headers['x-init-data']);
-    await registerUser(user, start[1] || '');
+    await registerUser(user);
     await requireChannelMembership(user);
     const result = await handleApi(url.pathname.slice('/api/'.length), body, user);
     return sendJson(response, 200, result);
@@ -782,10 +782,12 @@ async function handleTelegramUpdate(update) {
     id: String(message.from.id),
     name: [message.from.first_name, message.from.last_name].filter(Boolean).join(' ') || 'Do‘st'
   };
-  await registerUser(user);
+  const start = typeof message.text === 'string'
+    ? message.text.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/)
+    : null;
+  await registerUser(user, start?.[1] || '');
   if (adminPanel && await adminPanel.handleAdminMessage(message)) return;
   if (typeof message.text !== 'string') return;
-  const start = message.text.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/);
   if (!start) {
     await telegramApi('sendMessage', {
       chat_id: message.chat.id,
