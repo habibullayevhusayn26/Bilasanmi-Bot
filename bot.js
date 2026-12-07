@@ -19,6 +19,7 @@ import {
   applyPremiumEmojiToReplyMarkup
 } from './services/telegramEmojis.js';
 import { registerUser as registerNewUser } from './services/userRegistration.js';
+import { createInlineQuizResult } from './services/inlineMode.js';
 import {
   setLocalizedBotNames,
   setLocalizedBotShortDescriptions
@@ -776,6 +777,15 @@ async function sendResults(callbackQuery) {
 }
 
 async function handleTelegramUpdate(update) {
+  if (update.inline_query) {
+    await telegramApi('answerInlineQuery', {
+      inline_query_id: update.inline_query.id,
+      results: [createInlineQuizResult(botUsername)],
+      is_personal: true,
+      cache_time: 0
+    });
+    return;
+  }
   if (update.callback_query) {
     if (update.callback_query.data === 'results') {
       await sendResults(update.callback_query);
@@ -878,7 +888,7 @@ async function startTelegramBot() {
       const updates = await telegramApi('getUpdates', {
         offset,
         timeout: 30,
-        allowed_updates: ['message', 'callback_query']
+        allowed_updates: ['message', 'callback_query', 'inline_query']
       });
       for (const update of updates) {
         if (shuttingDown) break;
