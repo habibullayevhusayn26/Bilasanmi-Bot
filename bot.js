@@ -329,7 +329,7 @@ async function handleApi(action, body, user) {
     const referrals = await users.find(
       referralQuery(user.id),
       { projection: { name: 1 } }
-    ).limit(5).toArray();
+    ).toArray();
     const now = new Date();
     const receivedLetters = await letters.find(
       { recipientIds: user.id },
@@ -375,14 +375,18 @@ async function handleApi(action, body, user) {
     if (text.length < 1 || text.length > 1000) {
       throw new HttpError(400, 'Maktub 1–1000 belgidan iborat bo‘lsin.');
     }
-    const referrals = await users.find(
-      referralQuery(user.id),
-      { projection: { _id: 1 } }
-    ).toArray();
-    if (!referrals.length) {
-      throw new HttpError(400, 'Avval do‘stlarni botga taklif qiling.');
+    const recipientId = typeof body.recipientId === 'string' ? body.recipientId.trim() : '';
+    if (!recipientId) {
+      throw new HttpError(400, 'Maktub yuborish uchun bitta do‘stni tanlang.');
     }
-    const recipientIds = [...new Set(referrals.map((referral) => String(referral._id)))];
+    const recipient = await users.findOne({
+      _id: recipientId,
+      ...referralQuery(user.id)
+    }, { projection: { _id: 1 } });
+    if (!recipient) {
+      throw new HttpError(403, 'Tanlangan foydalanuvchi do‘stlaringiz ro‘yxatida yo‘q.');
+    }
+    const recipientIds = [recipientId];
     const unlockAt = nextLetterUnlock(new Date());
     const letter = {
       _id: randomBytes(9).toString('hex'),

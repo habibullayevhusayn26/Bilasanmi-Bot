@@ -62,7 +62,7 @@ function loadMusicPreferences() {
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app = document.getElementById('app');
-let me, bot, quiz, draft, editing, play, busy = false;
+let me, bot, quiz, draft, editing, play, busy = false, pendingLetterText = '';
 const launchParams = new URLSearchParams(location.search);
 const startId = launchParams.get('quiz') || '';
 const launchLetterId = launchParams.get('letter') || '';
@@ -254,7 +254,7 @@ function profile() {
 
 function referralProgress() {
   const referrals = me?.referrals || [];
-  const count = referrals.length;
+  const count = Math.min(referrals.length, 5);
   const goal = 5;
   const circles = Array.from({ length: goal }, (_, index) => {
     const referral = referrals[index];
@@ -392,15 +392,29 @@ const screens = {
       <p class="center muted">Maktublar 31-dekabr soat 23:59 da birgalikda ochiladi.</p>
       ${cards || '<div class="card center muted">Hali maktub kelmadi.</div>'}
       ${sent.length ? `<h2>Yuborgan maktublarim</h2>${sent.map(letter => `<div class="card"><b>${letter.recipientCount} do‘stga yuborildi</b><div class="muted">31-dekabr 23:59 da ochiladi</div></div>`).join('')}` : ''}
-      <button class="btn gold" data-a="letterForm">Do‘stlarga maktub yozish</button>`);
+      <button class="btn gold" data-a="newLetter">Do‘stga maktub yozish</button>`);
   },
   letterForm() {
     show(`${back}
       <h1>Maktub yozing</h1>
-      <p class="muted">Maktub yozgan do‘stlaringizga yuboriladi. Matn 31-dekabr soat 23:59 gacha yashirin qoladi.</p>
-      <textarea id="letter-text" class="field letter-text" rows="8" maxlength="1000" placeholder="Do‘stlarga Yangi yil maktubi…" aria-label="Maktub matni"></textarea>
-      <div class="muted"><span id="letter-count">0</span>/1000 belgi</div>
+      <p class="muted">Avval maktubni yozing, keyin uni oladigan bitta do‘stni tanlaysiz. Maktub 31-dekabr soat 23:59 gacha yashirin qoladi.</p>
+      <textarea id="letter-text" class="field letter-text" rows="8" maxlength="1000" placeholder="Do‘stingiz uchun Yangi yil maktubi…" aria-label="Maktub matni">${esc(pendingLetterText)}</textarea>
+      <div class="muted"><span id="letter-count">${pendingLetterText.length}</span>/1000 belgi</div>
       <button class="btn gold" data-a="sendLetter">Maktubni yuborish</button>`);
+  },
+  letterRecipient() {
+    const referrals = me?.referrals || [];
+    show(`<button class="link" data-a="letterForm" style="align-self:flex-start">‹ Maktubni tahrirlash</button>
+      <h1 class="center">Bitta do‘stni tanlang</h1>
+      <p class="center muted">Maktub faqat tanlangan do‘stingizga yuboriladi.</p>
+      ${referrals.length
+        ? `<label class="muted" for="letter-recipient">Qabul qiluvchi</label>
+          <select id="letter-recipient" class="field">
+            <option value="">Do‘stni tanlang</option>
+            ${referrals.map(referral => `<option value="${esc(referral.id)}">${esc(referral.name)}</option>`).join('')}
+          </select>
+          <button class="btn gold" data-a="sendLetterToFriend">Tanlangan do‘stga yuborish</button>`
+        : '<div class="card center muted">Hozircha tanlaydigan do‘stingiz yo‘q. Avval do‘st taklif qiling.</div>'}`);
   },
   openLetter(id) {
     const letter = (me?.receivedLetters || []).find(item => item.id === id);
@@ -479,15 +493,26 @@ const actions = {
   referrals: screens.referrals,
   letters: screens.letters,
   letterForm: screens.letterForm,
+  newLetter() {
+    pendingLetterText = '';
+    screens.letterForm();
+  },
   openLetter(id) { screens.openLetter(String(id)); },
   letterLocked() { toast('Maktub 31-dekabr 23:59 da ochiladi.'); },
-  async sendLetter() {
+  sendLetter() {
     const text = document.getElementById('letter-text')?.value.trim();
     if (!text) return toast('Maktub matnini yozing.');
-    const result = await api('letter-send', { text });
+    pendingLetterText = text;
+    screens.letterRecipient();
+  },
+  async sendLetterToFriend() {
+    const recipientId = document.getElementById('letter-recipient')?.value;
+    if (!recipientId) return toast('Maktub yuborish uchun bitta do‘stni tanlang.');
+    const result = await api('letter-send', { text: pendingLetterText, recipientId });
+    pendingLetterText = '';
     me = await api('me');
     screens.letters();
-    toast(`${result.recipientCount} do‘stga maktub yuborildi.`);
+    toast(result.recipientCount === 1 ? 'Maktub bitta do‘stga yuborildi.' : 'Maktub yuborildi.');
   },
   copyReferral() {
     (navigator.clipboard ? navigator.clipboard.writeText(referralLink()) : Promise.reject())
