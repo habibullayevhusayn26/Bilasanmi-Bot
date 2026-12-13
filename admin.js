@@ -84,8 +84,9 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
 
   async function showSpinPrizes(query) {
     const prizesList = await spinPrizes.find({}).sort({ createdAt: 1 }).toArray();
+    const totalProbability = prizesList.reduce((total, prize) => total + prize.probabilityPercent, 0);
     const lines = prizesList.map((prize, index) =>
-      `${index + 1}. <b>${escapeHtml(prize.name)}</b> — ehtimol ${prize.weight}, qolgan ${prize.remaining}/${prize.quantity}`
+      `${index + 1}. <b>${escapeHtml(prize.name)}</b> — ${prize.probabilityPercent}%, qolgan ${prize.remaining}/${prize.quantity}`
     );
     const rows = prizesList.map((prize) => [
       callbackButton(`🗑 ${prize.name.slice(0, 40)}`, `adm:spindel:${prize._id}`, 'danger')
@@ -94,9 +95,10 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
     rows.push([callbackButton('⬅️ Orqaga', 'adm:menu')]);
     return edit(
       query,
-      `🎡 <b>Spin sovrinlari</b>\n\n${lines.join('\n') || 'Hali sovrinlar kiritilmagan.'}\n\n` +
-        'Vazn qanchalik katta bo‘lsa, sovrin tushish ehtimoli shunchalik yuqori. ' +
-        'Ehtimol qolgan sovrinlarning vazniga qarab hisoblanadi.',
+      `🎡 <b>Spin sovrinlari</b>\n\n${lines.join('\n') || 'Hali sovrinlar kiritilmagan.'}\n` +
+        `\nJami ehtimol: <b>${totalProbability}%</b>\n` +
+        'Baraban ishlashi uchun ehtimollar jami 100% bo‘lishi kerak. ' +
+        'Biror sovrin tugasa, uning ehtimoli qolgan sovrinlarga taqsimlanadi.',
       keyboard(rows)
     );
   }
@@ -435,19 +437,29 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
         return true;
       }
       state.prize = { name: text };
-      state.step = 'spin_prize_weight';
-      await send(message.chat.id, '🎯 Sovrin tushish ehtimolini kiriting (1–10000). Qiymat katta bo‘lsa, sovrin ko‘proq tushadi.');
+      state.step = 'spin_prize_probability';
+      await send(message.chat.id, '🎯 Sovrin tushish ehtimolini foizda kiriting (1–100%). Katta foizli sovrin ko‘proq tushadi.');
       return true;
     }
-    if (state.step === 'spin_prize_weight') {
-      const weight = Number(text);
-      if (!/^\d+$/.test(text) || !Number.isInteger(weight) || weight < 1 || weight > 10000) {
-        await send(message.chat.id, '❌ Ehtimol qiymati 1–10000 oralig‘ida butun son bo‘lsin. Qaytadan kiriting.');
+    if (state.step === 'spin_prize_probability') {
+      const probabilityPercent = Number(text);
+      if (!/^\d+$/.test(text) || !Number.isInteger(probabilityPercent) ||
+          probabilityPercent < 1 || probabilityPercent > 100) {
+        await send(message.chat.id, '❌ Ehtimolni 1–100 oralig‘ida butun foiz soni bilan kiriting.');
         return true;
       }
-      state.prize.weight = weight;
+      const existingPrizes = await spinPrizes.find({}).toArray();
+      const currentTotal = existingPrizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
+      if (currentTotal + probabilityPercent > 100) {
+        await send(
+          message.chat.id,
+          `❌ Jami ehtimol 100% dan oshmasin. Hozir kiritish mumkin bo‘lgan eng katta foiz: <b>${100 - currentTotal}%</b>. Qaytadan kiriting.`
+        );
+        return true;
+      }
+      state.prize.probabilityPercent = probabilityPercent;
       state.step = 'spin_prize_quantity';
-      await send(message.chat.id, '🔢 Ushbu sovrindan nechta borligini kiriting (1–100000).');
+      await send(message.chat.id, '🔢 Ushbu sovrindan nechta borligini kiriting (1–100000 dona).');
       return true;
     }
     if (state.step === 'spin_prize_quantity') {
@@ -461,10 +473,17 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
         await send(message.chat.id, '❌ Ko‘pi bilan 12 ta spin sovrini qo‘shish mumkin.', adminKeyboard());
         return true;
       }
+      const existingPrizes = await spinPrizes.find({}).toArray();
+      const currentTotal = existingPrizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
+      if (currentTotal + state.prize.probabilityPercent > 100) {
+        states.delete(adminId);
+        await send(message.chat.id, '❌ Sovrin ehtimollari jami 100% dan oshib ketdi. Sovrinni qaytadan kiriting.', adminKeyboard());
+        return true;
+      }
       await spinPrizes.insertOne({
         _id: randomBytes(6).toString('hex'),
         name: state.prize.name,
-        weight: state.prize.weight,
+        probabilityPercent: state.prize.probabilityPercent,
         quantity,
         remaining: quantity,
         createdAt: new Date()
@@ -557,10 +576,15 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
         if (await spinPrizes.countDocuments({}) >= MAX_SPIN_PRIZES) {
           return send(query.message.chat.id, '❌ Ko‘pi bilan 12 ta spin sovrini qo‘shish mumkin.', adminKeyboard());
         }
+        const existingPrizes = await spinPrizes.find({}).toArray();
+        const currentTotal = existingPrizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
+        if (currentTotal >= 100) {
+          return send(query.message.chat.id, 'Jami ehtimol 100% bo‘ldi. Yana sovrin qo‘shish uchun avval sovrinlardan birini o‘chiring.');
+        }
         states.set(adminId, { step: 'spin_prize_name' });
         return send(
           query.message.chat.id,
-          '🎁 Yangi sovrin nomini yuboring (1–64 belgi). Bekor qilish: /cancel',
+          `🎁 Yangi sovrin nomini yuboring (1–64 belgi). Hozir jami ehtimol: ${currentTotal}%. Bekor qilish: /cancel`,
           keyboard([[callbackButton('❌ Bekor qilish', 'adm:cancel')]])
         );
       }

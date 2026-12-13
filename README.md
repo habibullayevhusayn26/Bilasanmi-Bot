@@ -17,7 +17,7 @@ Bot profili nomi va qisqa tavsifi o‘zbek, rus, ingliz, turk, arab, qirg‘iz, 
 
 ## Spin barabani
 
-Admin `/admin` menyusidagi **Spin sovrinlari** bo‘limidan ko‘pi bilan 12 ta sovrin qo‘shishi mumkin. **Sovrin qo‘shish** tugmasi bosilgach, bot navbatma-navbat sovrin nomini, tushish ehtimoli qiymatini (1–10000) va dona sonini (1–100000) so‘raydi. Ehtimol qiymati qanchalik katta bo‘lsa, sovrin shunchalik ko‘p tushadi.
+Admin `/admin` menyusidagi **Spin sovrinlari** bo‘limidan ko‘pi bilan 12 ta sovrin qo‘shishi mumkin. **Sovrin qo‘shish** tugmasi bosilgach, bot sovrin nomini, tushish ehtimolini foizda (1–100%) va dona sonini (1–100000) navbatma-navbat so‘raydi. Foizlar yig‘indisi aynan 100% bo‘lishi kerak. Biror sovrin tugasa, uning foizi qolgan sovrinlar orasida qayta taqsimlanadi.
 
 Har bir Telegram foydalanuvchisi bir marta spin qiladi. Sovrinni talab qilish uchun foydalanuvchi majburiy kanallarga obuna bo‘lishi va uning taklif havolasi orqali botga ilk bor kirgan 5 ta do‘sti bepul spin qilgan bo‘lishi kerak. Sovrin olish so‘rovi adminga yuboriladi.
 

@@ -268,14 +268,14 @@ function referralProgress() {
 }
 
 function spinWheel(prizes) {
-  const totalWeight = prizes.reduce((total, prize) => total + prize.weight, 0);
-  if (!totalWeight) return { background: '', labels: '' };
+  const totalProbability = prizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
+  if (!totalProbability) return { background: '', labels: '' };
   const colors = ['#FFD27A', '#BFE6F7', '#6FE0A8', '#F3B1C6', '#C9B8FF', '#FFA77D'];
   let angle = 0;
   const stops = [];
   const labels = prizes.map((prize, index) => {
     const start = angle;
-    angle += prize.weight * 360 / totalWeight;
+    angle += prize.probabilityPercent * 360 / totalProbability;
     const color = colors[index % colors.length];
     stops.push(`${color} ${start}deg ${angle}deg`);
     const middle = (start + angle) / 2;
@@ -295,18 +295,21 @@ function spinHomeCard() {
     : spin.hasSpun
       ? `Sovrinni olish uchun do‘stlaringiz ${count}/${spin.friendsRequired} tasi spin qilishi kerak.`
       : 'Bir marta aylantiring va sovriningizni yutib oling!';
+  const canOpenWheel = spin.probabilitiesConfigured && spin.prizes.length > 0;
   const button = spin.claimRequested
     ? 'So‘rov yuborildi'
     : spin.canClaim
       ? 'Sovrinni olish'
-      : spin.hasSpun || spin.prizes.length
+      : spin.hasSpun
         ? 'Barabanni ochish'
-        : 'Sovrinlar hozircha yo‘q';
+        : !spin.probabilitiesConfigured
+          ? 'Baraban sozlanmoqda'
+          : 'Sovrinlar hozircha yo‘q';
   const action = spin.canClaim && !spin.claimRequested ? 'claimSpin' : 'spin';
   return `<section class="spin-home">
     <div><b>${title}</b><p>${description}</p></div>
     ${spin.hasSpun && !spin.claimRequested ? `<div class="spin-progress"><i style="width:${count * 20}%"></i></div>` : ''}
-    <button class="btn gold" data-a="${action}" ${!spin.hasSpun && !spin.prizes.length ? 'disabled' : ''}>${button}</button>
+    <button class="btn gold" data-a="${action}" ${!spin.hasSpun && !canOpenWheel ? 'disabled' : ''}>${button}</button>
   </section>`;
 }
 
@@ -487,13 +490,13 @@ const screens = {
     show(`${back}
       <h1 class="center">🎡 Bepul spin barabani</h1>
       <p class="center muted">Barabanni bir marta aylantiring — sovriningizni yutib oling!</p>
-      ${spin.prizes.length
+      ${spin.probabilitiesConfigured && spin.prizes.length
         ? `<div class="spin-wheel-wrap"><div class="spin-pointer"></div>
             <div id="spin-wheel" class="spin-wheel" style="background:${wheel.background}">${wheel.labels}<span class="spin-wheel-hub">🎁</span></div>
           </div>
           <p class="center muted">Sovrinni olish uchun majburiy kanallarga obuna bo‘ling va sizni taklif havolasi orqali ilk bor topgan 5 ta do‘stingiz ham spin qilsin.</p>
           <button class="btn gold" data-a="spinNow">🎡 Aylantirish</button>`
-        : '<div class="card center muted">Hozircha sovrinlar qolmagan. Keyinroq qayta urinib ko‘ring.</div>'}
+        : `<div class="card center muted">${spin.probabilitiesConfigured ? 'Hozircha sovrinlar qolmagan. Keyinroq qayta urinib ko‘ring.' : 'Baraban sovrinlari sozlanmoqda. Keyinroq qayta urinib ko‘ring.'}</div>`}
       <button class="btn line" data-a="home">Bosh sahifa</button>`);
   },
   openLetter(id) {
@@ -599,10 +602,10 @@ const actions = {
     const result = await api('spin');
     const wheel = document.getElementById('spin-wheel');
     const prizes = me.spin.prizes;
-    const totalWeight = prizes.reduce((total, prize) => total + prize.weight, 0);
+    const totalProbability = prizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
     let start = 0;
     for (const prize of prizes) {
-      const angle = prize.weight * 360 / totalWeight;
+      const angle = prize.probabilityPercent * 360 / totalProbability;
       if (prize.id === result.prizeId) {
         const middle = start + angle / 2;
         wheel.style.transform = `rotate(${5 * 360 + (360 - middle) % 360}deg)`;

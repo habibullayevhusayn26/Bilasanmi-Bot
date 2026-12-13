@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MongoClient } from 'mongodb';
 import { createAdminPanel } from './admin.js';
-import { SpinError, spinOnce } from './services/spinGame.js';
+import { migrateLegacySpinProbabilities, SpinError, spinOnce } from './services/spinGame.js';
 import {
   buildResultsCard,
   configureResultsCard,
@@ -342,14 +342,16 @@ async function handleApi(action, body, user) {
       { senderId: user.id },
       { projection: { recipientIds: 1, text: 1, unlockAt: 1, createdAt: 1 } }
     ).sort({ createdAt: -1 }).toArray();
-    const [spin, friendSpinCount, availablePrizes] = await Promise.all([
+    const [spin, friendSpinCount, configuredPrizes] = await Promise.all([
       spins.findOne({ userId: user.id }),
       spins.countDocuments({ invitedBy: user.id }),
       spinPrizes.find(
-        { remaining: { $gt: 0 } },
-        { projection: { _id: 1, name: 1, weight: 1, remaining: 1 } }
+        {},
+        { projection: { _id: 1, name: 1, probabilityPercent: 1, remaining: 1 } }
       ).toArray()
     ]);
+    const totalSpinProbability = configuredPrizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
+    const availablePrizes = configuredPrizes.filter((prize) => prize.remaining > 0);
     return {
       id: user.id,
       name: user.name,
@@ -359,11 +361,12 @@ async function handleApi(action, body, user) {
         claimRequested: Boolean(spin?.claimRequestedAt),
         friendSpinCount,
         friendsRequired: 5,
+        probabilitiesConfigured: totalSpinProbability === 100,
         canClaim: Boolean(spin?.prizeName && !spin.claimRequestedAt && friendSpinCount >= 5),
         prizes: availablePrizes.map((prize) => ({
           id: String(prize._id),
           name: prize.name,
-          weight: prize.weight,
+          probabilityPercent: prize.probabilityPercent,
           remaining: prize.remaining
         }))
       },
@@ -1025,6 +1028,7 @@ async function start() {
     letters = database.collection('letters');
     spinPrizes = database.collection('spin_prizes');
     spins = database.collection('spins');
+    await migrateLegacySpinProbabilities(spinPrizes);
     subscriberNotifier = createSubscriberNotifier({
       users,
       telegramApi,
