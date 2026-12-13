@@ -66,6 +66,9 @@ let me, bot, quiz, draft, editing, play, busy = false, pendingLetterText = '';
 const launchParams = new URLSearchParams(location.search);
 const startId = launchParams.get('quiz') || '';
 const launchLetterId = launchParams.get('letter') || '';
+const launchSpin = launchParams.get('startapp') === 'spin' ||
+  launchParams.get('tgWebAppStartParam') === 'spin' ||
+  (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param === 'spin');
 const musicToggle = document.getElementById('music-toggle');
 const musicOverlay = document.getElementById('music-overlay');
 const musicTrackList = document.getElementById('music-track-list');
@@ -279,10 +282,36 @@ function spinWheel(prizes) {
     const color = colors[index % colors.length];
     stops.push(`${color} ${start}deg ${angle}deg`);
     const middle = (start + angle) / 2;
-    const label = Array.from(prize.name).slice(0, 12).join('');
-    return `<span class="spin-wheel-label" style="--label-angle:${middle}deg;--label-back-angle:${-middle}deg">${esc(label)}</span>`;
+    const segmentAngle = angle - start;
+    const rawName = String(prize.name || 'Sovrin').trim();
+    const nameLines = wrapSpinPrizeName(rawName);
+    const label = segmentAngle < 24
+      ? `<b>${index + 1}</b><small>${prize.probabilityPercent}%</small>`
+      : `<b>${nameLines.map(line => esc(line)).join('<br>')}</b>`;
+    const labelSize = segmentAngle < 24 ? 'tiny' : segmentAngle < 38 ? 'small' : 'large';
+    let textAngle = middle;
+    if (textAngle > 90 && textAngle < 270) textAngle -= 180;
+    return `<span class="spin-wheel-label spin-wheel-label-${labelSize}" title="${esc(rawName)}" style="--label-angle:${textAngle}deg">${label}</span>`;
   }).join('');
   return { background: `conic-gradient(${stops.join(',')})`, labels };
+}
+
+function wrapSpinPrizeName(name) {
+  const words = String(name).replace(/\s+/g, ' ').trim().split(' ');
+  const text = words.join(' ');
+  if (text.length <= 14) return [text];
+
+  const splitAt = text.lastIndexOf(' ', 14);
+  if (splitAt > 5) {
+    return [
+      text.slice(0, splitAt).trim(),
+      text.slice(splitAt).trim().slice(0, 14).trim()
+    ];
+  }
+  return [
+    text.slice(0, 14).trim(),
+    text.slice(14, 28).trim()
+  ].filter(Boolean);
 }
 
 function spinHomeCard() {
@@ -557,7 +586,7 @@ async function boot() {
   if (launchLetterId) {
     if (me.receivedLetters?.some(letter => letter.id === launchLetterId)) return screens.openLetter(launchLetterId);
   }
-  if (me.spin && !me.spin.hasSpun) return screens.spin();
+  if (launchSpin || (me.spin && !me.spin.hasSpun)) return screens.spin();
   screens.home();
 }
 

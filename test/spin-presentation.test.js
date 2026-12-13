@@ -4,7 +4,14 @@ import { readFile } from 'node:fs/promises';
 
 test('spin opens first on Mini App launch unless already spun', async () => {
   const app = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /if \(me\.spin && !me\.spin\.hasSpun\) return screens\.spin\(\);/);
+  assert.match(app, /if \(launchSpin \|\| \(me\.spin && !me\.spin\.hasSpun\)\) return screens\.spin\(\);/);
+});
+
+test('spin deep link opens the wheel or prize result through the start parameter', async () => {
+  const app = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /launchParams\.get\('startapp'\) === 'spin'/);
+  assert.match(app, /tg\.initDataUnsafe && tg\.initDataUnsafe\.start_param === 'spin'/);
+  assert.match(app, /if \(launchSpin \|\| \(me\.spin && !me\.spin\.hasSpun\)\) return screens\.spin\(\);/);
 });
 
 test('spin animation lasts four seconds and vibrates after stopping', async () => {
@@ -16,4 +23,12 @@ test('spin animation lasts four seconds and vibrates after stopping', async () =
   assert.match(app, /navigator\.vibrate\(\[80, 40, 120\]\)/);
   assert.match(css, /transition:transform 4s/);
   assert.match(css, /width:min\(86vw,360px\)/);
+});
+
+test('many prizes use compact labels and long names are wrapped', async () => {
+  const app = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /segmentAngle < 24/);
+  assert.match(app, /function wrapSpinPrizeName/);
+  assert.match(app, /spin-wheel-label-\$\{labelSize\}/);
+  assert.match(app, /nameLines\.map/);
 });
