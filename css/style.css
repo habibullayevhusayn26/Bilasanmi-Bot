@@ -102,7 +102,7 @@ button.row{cursor:pointer}
 .spin-wheel-label-large{width:82px;min-height:36px}
 .spin-wheel-label-large b{max-width:82px;font-size:10px}
 .spin-wheel-label-small{width:48px;min-height:28px}
-.spin-wheel-label-small b{font-size:8px;line-height:1.04}
+.spin-wheel-label-small b{font-size:9px;line-height:1.08}
 .spin-wheel-label-tiny{width:38px;min-height:28px}
 .spin-wheel-label-tiny b{font-size:10px}
 .spin-wheel-label-hidden{display:none!important}

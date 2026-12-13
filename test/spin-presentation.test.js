@@ -31,4 +31,5 @@ test('many prizes use compact labels and long names are wrapped', async () => {
   assert.match(app, /function wrapSpinPrizeName/);
   assert.match(app, /spin-wheel-label-\$\{labelSize\}/);
   assert.match(app, /nameLines\.map/);
+  assert.match(app, /function tangentSpinLabelAngle/);
 });

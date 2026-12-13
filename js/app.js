@@ -287,28 +287,34 @@ function spinWheel(prizes) {
     const nameLines = wrapSpinPrizeName(rawName);
     const label = `<b>${nameLines.map(line => esc(line)).join('<br>')}</b>`;
     const labelSize = segmentAngle < 32 ? 'small' : 'large';
-    let textAngle = middle;
-    if (textAngle > 90 && textAngle < 270) textAngle -= 180;
+    const textAngle = tangentSpinLabelAngle(middle);
     return `<span class="spin-wheel-label spin-wheel-label-${labelSize}" title="${esc(rawName)}" style="--label-angle:${textAngle}deg">${label}</span>`;
   }).join('');
   return { background: `conic-gradient(${stops.join(',')})`, labels };
 }
 
+function tangentSpinLabelAngle(middle) {
+  let angle = middle - 90;
+  if (angle > 90) angle -= 180;
+  if (angle < -90) angle += 180;
+  return Math.round(angle);
+}
+
 function wrapSpinPrizeName(name) {
   const words = String(name).replace(/\s+/g, ' ').trim().split(' ');
   const text = words.join(' ');
-  if (text.length <= 14) return [text];
+  if (text.length <= 12) return [text];
 
-  const splitAt = text.lastIndexOf(' ', 14);
-  if (splitAt > 5) {
+  const splitAt = text.lastIndexOf(' ', 12);
+  if (splitAt > 4) {
     return [
       text.slice(0, splitAt).trim(),
-      text.slice(splitAt).trim().slice(0, 14).trim()
+      text.slice(splitAt).trim().slice(0, 12).trim()
     ];
   }
   return [
-    text.slice(0, 14).trim(),
-    text.slice(14, 28).trim()
+    text.slice(0, 12).trim(),
+    text.slice(12, 24).trim()
   ].filter(Boolean);
 }
 
