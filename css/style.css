@@ -99,10 +99,10 @@ button.row{cursor:pointer}
 .spin-wheel-label{position:absolute;top:50%;left:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#12303D;text-shadow:0 1px 0 #FFFFFF66;font-weight:900;text-align:center;line-height:1.08;letter-spacing:.1px;pointer-events:none;transform:translate(-50%,-50%) rotate(var(--label-angle)) translateY(calc(0px - var(--label-radius)))}
 .spin-wheel-label b{font-size:10px;font-weight:900}
 .spin-wheel-label small{margin-top:3px;font-size:9px;font-weight:900}
-.spin-wheel-label-large{width:76px;min-height:34px}
-.spin-wheel-label-large b{max-width:76px}
-.spin-wheel-label-small{width:58px;min-height:30px}
-.spin-wheel-label-small b{font-size:9px}
+.spin-wheel-label-large{width:82px;min-height:36px}
+.spin-wheel-label-large b{max-width:82px;font-size:10px}
+.spin-wheel-label-small{width:48px;min-height:28px}
+.spin-wheel-label-small b{font-size:8px;line-height:1.04}
 .spin-wheel-label-tiny{width:38px;min-height:28px}
 .spin-wheel-label-tiny b{font-size:10px}
 .spin-wheel-label-hidden{display:none!important}

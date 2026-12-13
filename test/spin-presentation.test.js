@@ -27,7 +27,7 @@ test('spin animation lasts four seconds and vibrates after stopping', async () =
 
 test('many prizes use compact labels and long names are wrapped', async () => {
   const app = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /segmentAngle < 28/);
+  assert.match(app, /segmentAngle < 32/);
   assert.match(app, /function wrapSpinPrizeName/);
   assert.match(app, /spin-wheel-label-\$\{labelSize\}/);
   assert.match(app, /nameLines\.map/);
