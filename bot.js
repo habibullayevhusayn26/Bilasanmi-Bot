@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MongoClient } from 'mongodb';
 import { createAdminPanel } from './admin.js';
+import { SpinError, spinOnce } from './services/spinGame.js';
 import {
   buildResultsCard,
   configureResultsCard,
@@ -189,6 +190,8 @@ let users;
 let channels;
 let broadcasts;
 let letters;
+let spinPrizes;
+let spins;
 let botUsername = '';
 let botId;
 let adminPanel;
@@ -339,9 +342,31 @@ async function handleApi(action, body, user) {
       { senderId: user.id },
       { projection: { recipientIds: 1, text: 1, unlockAt: 1, createdAt: 1 } }
     ).sort({ createdAt: -1 }).toArray();
+    const [spin, friendSpinCount, availablePrizes] = await Promise.all([
+      spins.findOne({ userId: user.id }),
+      spins.countDocuments({ invitedBy: user.id }),
+      spinPrizes.find(
+        { remaining: { $gt: 0 } },
+        { projection: { _id: 1, name: 1, weight: 1, remaining: 1 } }
+      ).toArray()
+    ]);
     return {
       id: user.id,
       name: user.name,
+      spin: {
+        hasSpun: Boolean(spin),
+        prizeName: spin?.prizeName || '',
+        claimRequested: Boolean(spin?.claimRequestedAt),
+        friendSpinCount,
+        friendsRequired: 5,
+        canClaim: Boolean(spin?.prizeName && !spin.claimRequestedAt && friendSpinCount >= 5),
+        prizes: availablePrizes.map((prize) => ({
+          id: String(prize._id),
+          name: prize.name,
+          weight: prize.weight,
+          remaining: prize.remaining
+        }))
+      },
       referrals: referrals.map((referral) => ({
         id: referral._id,
         name: referral.name || 'Do‘st'
@@ -368,6 +393,59 @@ async function handleApi(action, body, user) {
       })),
       ...botInfo()
     };
+  }
+
+  if (action === 'spin') {
+    let result;
+    try {
+      result = await spinOnce({ mongoClient, spinPrizes, spins, users, userId: user.id });
+    } catch (error) {
+      if (error instanceof SpinError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+    return { ...result, ...botInfo() };
+  }
+
+  if (action === 'spin-claim') {
+    if (!ADMIN_IDS.size) {
+      throw new HttpError(503, 'Sovrin olish so‘rovi hozircha qabul qilinmaydi. Admin bilan bog‘laning.');
+    }
+    const spin = await spins.findOne({ userId: user.id });
+    if (!spin) throw new HttpError(400, 'Avval bepul spinni aylantiring.');
+    if (spin.claimRequestedAt) throw new HttpError(409, 'Sovrin olish so‘rovingiz adminga yuborilgan.');
+    const friendSpinCount = await spins.countDocuments({ invitedBy: user.id });
+    if (friendSpinCount < 5) {
+      throw new HttpError(403, `Sovrinni olish uchun ${5 - friendSpinCount} ta do‘stingiz spin qilishi kerak.`);
+    }
+    const requestedAt = new Date();
+    const update = await spins.updateOne(
+      { userId: user.id, claimRequestedAt: { $exists: false } },
+      { $set: { claimRequestedAt: requestedAt } }
+    );
+    if (!update.matchedCount) {
+      throw new HttpError(409, 'Sovrinni olish so‘rovi avval yuborilgan.');
+    }
+    const notification = `🎁 <b>Spin sovrinini olish so‘rovi</b>\n\n` +
+      `👤 <a href="tg://user?id=${escapeHtml(user.id)}">${escapeHtml(user.name)}</a>\n` +
+      `🏆 Sovrin: <b>${escapeHtml(spin.prizeName)}</b>\n` +
+      `✅ Spin qilgan yangi do‘stlari: <b>${friendSpinCount}/5</b>`;
+    const deliveries = await Promise.allSettled([...ADMIN_IDS].map((adminId) =>
+      telegramApi('sendMessage', { chat_id: adminId, text: notification, parse_mode: 'HTML' })
+    ));
+    if (!deliveries.some((delivery) => delivery.status === 'fulfilled')) {
+      await spins.updateOne(
+        { userId: user.id, claimRequestedAt: requestedAt },
+        { $unset: { claimRequestedAt: '' } }
+      );
+      for (const delivery of deliveries) {
+        if (delivery.status === 'rejected') console.error('Spin prize claim notification failed:', delivery.reason);
+      }
+      throw new HttpError(503, 'Adminlarga so‘rov yuborilmadi. Keyinroq qayta urinib ko‘ring.');
+    }
+    for (const delivery of deliveries) {
+      if (delivery.status === 'rejected') console.error('Spin prize claim notification failed:', delivery.reason);
+    }
+    return { requested: true, ...botInfo() };
   }
 
   if (action === 'letter-send') {
@@ -863,7 +941,9 @@ async function startTelegramBot() {
   botUsername = me.username;
   botId = me.id;
   configureResultsCard({ quizzes, telegramApi, botToken: BOT_TOKEN, botUsername });
-  adminPanel = createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds: ADMIN_IDS, botId });
+  adminPanel = createAdminPanel({
+    telegramApi, users, quizzes, channels, broadcasts, spinPrizes, adminIds: ADMIN_IDS, botId
+  });
   await Promise.all([
     setLocalizedBotNames(telegramApi),
     setLocalizedBotShortDescriptions(telegramApi)
@@ -943,6 +1023,8 @@ async function start() {
     channels = database.collection('required_channels');
     broadcasts = database.collection('broadcasts');
     letters = database.collection('letters');
+    spinPrizes = database.collection('spin_prizes');
+    spins = database.collection('spins');
     subscriberNotifier = createSubscriberNotifier({
       users,
       telegramApi,
@@ -956,7 +1038,10 @@ async function start() {
       broadcasts.createIndex({ createdAt: -1 }),
       letters.createIndex({ unlockAt: 1 }),
       letters.createIndex({ senderId: 1, createdAt: -1 }),
-      letters.createIndex({ recipientIds: 1, createdAt: -1 })
+      letters.createIndex({ recipientIds: 1, createdAt: -1 }),
+      spins.createIndex({ userId: 1 }, { unique: true }),
+      spins.createIndex({ invitedBy: 1 }),
+      spinPrizes.createIndex({ remaining: 1 })
     ]);
   } catch (error) {
     await mongoClient.close();

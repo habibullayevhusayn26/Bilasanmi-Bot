@@ -69,6 +69,7 @@ test('stores the referral id when a new subscriber is inserted', async () => {
 
   assert.deepEqual(update.filter, { _id: 'child' });
   assert.equal(update.payload.$setOnInsert.referredBy, 'parent');
+  assert.equal(update.payload.$setOnInsert.spinInvitedBy, 'parent');
   assert.deepEqual(update.payload.$addToSet, { referredByIds: 'parent' });
 });
 

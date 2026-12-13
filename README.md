@@ -15,4 +15,12 @@ npm start
 
 Bot profili nomi va qisqa tavsifi o‘zbek, rus, ingliz, turk, arab, qirg‘iz, qozoq va fors tillarida avtomatik sozlanadi. Telegram foydalanuvchining interfeys tiliga mos matnni ko‘rsatadi; boshqa tillar uchun o‘zbekcha standart matn ishlatiladi.
 
+## Spin barabani
+
+Admin `/admin` menyusidagi **Spin sovrinlari** bo‘limidan ko‘pi bilan 12 ta sovrin qo‘shishi mumkin. **Sovrin qo‘shish** tugmasi bosilgach, bot navbatma-navbat sovrin nomini, tushish ehtimoli qiymatini (1–10000) va dona sonini (1–100000) so‘raydi. Ehtimol qiymati qanchalik katta bo‘lsa, sovrin shunchalik ko‘p tushadi.
+
+Har bir Telegram foydalanuvchisi bir marta spin qiladi. Sovrinni talab qilish uchun foydalanuvchi majburiy kanallarga obuna bo‘lishi va uning taklif havolasi orqali botga ilk bor kirgan 5 ta do‘sti bepul spin qilgan bo‘lishi kerak. Sovrin olish so‘rovi adminga yuboriladi.
+
+Spin sovrinlari va foydalanuvchining bir martalik spin natijasi MongoDB tranzaksiyasi orqali saqlanadi. Shu sabab MongoDB replica set yoki sharded cluster kerak (MongoDB Atlas qo‘llab-quvvatlanadi). `ADMIN_IDS` orqali sovrin so‘rovlarini qabul qiladigan adminlarning Telegram IDlarini sozlang.
+
 Testlar: `npm test`.

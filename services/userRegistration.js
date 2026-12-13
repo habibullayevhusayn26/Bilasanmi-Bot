@@ -3,6 +3,7 @@ export async function registerUser(user, { users, onNewSubscriber, referralId = 
   const update = { $set: { name: user.name, lastSeen: now, blocked: false }, $setOnInsert: { firstSeen: now } };
   if (referralId && referralId !== user.id) {
     update.$setOnInsert.referredBy = referralId;
+    update.$setOnInsert.spinInvitedBy = referralId;
     update.$addToSet = { referredByIds: referralId };
   }
   const result = await users.updateOne(

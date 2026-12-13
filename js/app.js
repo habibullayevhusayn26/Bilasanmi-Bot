@@ -267,12 +267,56 @@ function referralProgress() {
   </div>`;
 }
 
+function spinWheel(prizes) {
+  const totalWeight = prizes.reduce((total, prize) => total + prize.weight, 0);
+  if (!totalWeight) return { background: '', labels: '' };
+  const colors = ['#FFD27A', '#BFE6F7', '#6FE0A8', '#F3B1C6', '#C9B8FF', '#FFA77D'];
+  let angle = 0;
+  const stops = [];
+  const labels = prizes.map((prize, index) => {
+    const start = angle;
+    angle += prize.weight * 360 / totalWeight;
+    const color = colors[index % colors.length];
+    stops.push(`${color} ${start}deg ${angle}deg`);
+    const middle = (start + angle) / 2;
+    const label = Array.from(prize.name).slice(0, 12).join('');
+    return `<span class="spin-wheel-label" style="transform:translate(-50%,-50%) rotate(${middle}deg) translateY(-91px) rotate(${-middle}deg)">${esc(label)}</span>`;
+  }).join('');
+  return { background: `conic-gradient(${stops.join(',')})`, labels };
+}
+
+function spinHomeCard() {
+  const spin = me?.spin;
+  if (!spin) return '';
+  const count = Math.min(spin.friendSpinCount, spin.friendsRequired);
+  const title = spin.hasSpun ? `🏆 ${esc(spin.prizeName)}` : '🎡 Bepul spin barabani';
+  const description = spin.claimRequested
+    ? 'Sovrin olish so‘rovingiz adminga yuborildi.'
+    : spin.hasSpun
+      ? `Sovrinni olish uchun do‘stlaringiz ${count}/${spin.friendsRequired} tasi spin qilishi kerak.`
+      : 'Bir marta aylantiring va sovriningizni yutib oling!';
+  const button = spin.claimRequested
+    ? 'So‘rov yuborildi'
+    : spin.canClaim
+      ? 'Sovrinni olish'
+      : spin.hasSpun || spin.prizes.length
+        ? 'Barabanni ochish'
+        : 'Sovrinlar hozircha yo‘q';
+  const action = spin.canClaim && !spin.claimRequested ? 'claimSpin' : 'spin';
+  return `<section class="spin-home">
+    <div><b>${title}</b><p>${description}</p></div>
+    ${spin.hasSpun && !spin.claimRequested ? `<div class="spin-progress"><i style="width:${count * 20}%"></i></div>` : ''}
+    <button class="btn gold" data-a="${action}" ${!spin.hasSpun && !spin.prizes.length ? 'disabled' : ''}>${button}</button>
+  </section>`;
+}
+
 const screens = {
   home() {
     show(`${profile()}
     <div class="hero"><h1>Do‘stlaring seni qanchalik biladi?</h1><p>O‘zing haqingda test tuz, linkni yubor va natijalarni ko‘r.</p>
     <button class="btn gold" data-a="new">+ Yangi test tuzish</button></div>
     ${referralProgress()}
+    ${spinHomeCard()}
     <button class="btn line" data-a="letters">💌 Yopiq maktublar${me.receivedLetters?.length ? ` · ${me.receivedLetters.length}` : ''}</button>
     <h2>Mening testlarim</h2>
     ${me.quizzes.map(q => `<button class="card row quiz-row" data-a="open" data-v="${esc(q.id)}"><span><b>${esc(q.title)}</b><br><span class="muted">${q.count} ta savol · ${q.published ? q.attempts + ' do‘st yechdi' : 'qoralama'}</span></span><b>›</b></button>`).join('') || '<p class="muted">Hali test yo‘q. Birinchisini tuz!</p>'}
@@ -346,8 +390,8 @@ const screens = {
   },
   referrals() {
     const referrals = me?.referrals || [];
-    const count = referrals.length;
     const goal = 5;
+    const count = Math.min(referrals.length, goal);
     const circles = Array.from({ length: goal }, (_, index) => {
       const referral = referrals[index];
       const initial = referral ? Array.from(referral.name.trim())[0] || 'D' : '';
@@ -415,6 +459,42 @@ const screens = {
           </select>
           <button class="btn gold" data-a="sendLetterToFriend">Tanlangan do‘stga yuborish</button>`
         : '<div class="card center muted">Hozircha tanlaydigan do‘stingiz yo‘q. Avval do‘st taklif qiling.</div>'}`);
+  },
+  spin() {
+    const spin = me?.spin;
+    if (!spin) return toast('Spin ma’lumoti yuklanmadi.');
+    if (spin.hasSpun) {
+      const count = Math.min(spin.friendSpinCount, spin.friendsRequired);
+      show(`${back}
+        <h1 class="center">🎉 Sizning sovriningiz</h1>
+        <div class="hero center spin-result"><div class="spin-prize-icon">🏆</div><h2>${esc(spin.prizeName)}</h2>
+          <p>${spin.claimRequested ? 'Sovrin olish so‘rovingiz adminga yuborildi.' : 'Sovrinni olish uchun 5 ta yangi do‘stingiz ham spin qilishi kerak.'}</p>
+        </div>
+        <div class="card">
+          <b>Do‘stlar vazifasi: ${count}/${spin.friendsRequired}</b>
+          <div class="spin-progress"><i style="width:${count * 20}%"></i></div>
+          <p class="muted">Faqat botga birinchi marta taklif havolasi orqali kirib, bepul spin qilgan do‘stlar hisoblanadi. Sovrinni olish uchun majburiy kanallarga ham obuna bo‘ling.</p>
+        </div>
+        ${spin.canClaim && !spin.claimRequested
+          ? '<button class="btn gold" data-a="claimSpin">🎁 Sovrinni olish uchun so‘rov yuborish</button>'
+          : count < spin.friendsRequired && !spin.claimRequested
+            ? '<button class="btn gold" data-a="referrals">Do‘stlarni taklif qilish</button><button class="btn line" data-a="refreshSpin">Vazifani tekshirish</button>'
+            : ''}
+        <button class="btn line" data-a="home">Bosh sahifa</button>`);
+      return;
+    }
+    const wheel = spinWheel(spin.prizes);
+    show(`${back}
+      <h1 class="center">🎡 Bepul spin barabani</h1>
+      <p class="center muted">Barabanni bir marta aylantiring — sovriningizni yutib oling!</p>
+      ${spin.prizes.length
+        ? `<div class="spin-wheel-wrap"><div class="spin-pointer"></div>
+            <div id="spin-wheel" class="spin-wheel" style="background:${wheel.background}">${wheel.labels}<span class="spin-wheel-hub">🎁</span></div>
+          </div>
+          <p class="center muted">Sovrinni olish uchun majburiy kanallarga obuna bo‘ling va sizni taklif havolasi orqali ilk bor topgan 5 ta do‘stingiz ham spin qilsin.</p>
+          <button class="btn gold" data-a="spinNow">🎡 Aylantirish</button>`
+        : '<div class="card center muted">Hozircha sovrinlar qolmagan. Keyinroq qayta urinib ko‘ring.</div>'}
+      <button class="btn line" data-a="home">Bosh sahifa</button>`);
   },
   openLetter(id) {
     const letter = (me?.receivedLetters || []).find(item => item.id === id);
@@ -493,6 +573,7 @@ const actions = {
   referrals: screens.referrals,
   letters: screens.letters,
   letterForm: screens.letterForm,
+  spin: screens.spin,
   newLetter() {
     pendingLetterText = '';
     screens.letterForm();
@@ -513,6 +594,35 @@ const actions = {
     me = await api('me');
     screens.letters();
     toast(result.recipientCount === 1 ? 'Maktub bitta do‘stga yuborildi.' : 'Maktub yuborildi.');
+  },
+  async spinNow() {
+    const result = await api('spin');
+    const wheel = document.getElementById('spin-wheel');
+    const prizes = me.spin.prizes;
+    const totalWeight = prizes.reduce((total, prize) => total + prize.weight, 0);
+    let start = 0;
+    for (const prize of prizes) {
+      const angle = prize.weight * 360 / totalWeight;
+      if (prize.id === result.prizeId) {
+        const middle = start + angle / 2;
+        wheel.style.transform = `rotate(${5 * 360 + (360 - middle) % 360}deg)`;
+        break;
+      }
+      start += angle;
+    }
+    await new Promise(resolve => setTimeout(resolve, 3600));
+    me = await api('me');
+    screens.spin();
+  },
+  async claimSpin() {
+    await api('spin-claim');
+    me = await api('me');
+    screens.spin();
+    toast('Sovrin olish so‘rovingiz adminga yuborildi.');
+  },
+  async refreshSpin() {
+    me = await api('me');
+    screens.spin();
   },
   copyReferral() {
     (navigator.clipboard ? navigator.clipboard.writeText(referralLink()) : Promise.reject())

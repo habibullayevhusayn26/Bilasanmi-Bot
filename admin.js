@@ -1,4 +1,7 @@
+import { randomBytes } from 'node:crypto';
+
 const DAY = 24 * 60 * 60 * 1000;
+const MAX_SPIN_PRIZES = 12;
 
 const keyboard = (rows) => ({ inline_keyboard: rows });
 const callbackButton = (text, data, style) => ({
@@ -13,7 +16,7 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>]/g, (char) => ({
 }[char]));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, adminIds, botId }) {
+export function createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, spinPrizes, adminIds, botId }) {
   const states = new Map();
   let job = null;
   const back = keyboard([[callbackButton('⬅️ Orqaga', 'adm:menu')]]);
@@ -29,7 +32,8 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
       [
         callbackButton('👥 Foydalanuvchilar', 'admin:users'),
         callbackButton('❌ Yopish', 'admin:close', 'danger')
-      ]
+      ],
+      [callbackButton('🎡 Spin sovrinlari', 'adm:spin')]
     ]);
   }
 
@@ -76,6 +80,25 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
       ? `Userlar quyidagi ${list.length} ta kanalga obuna bo‘lishi shart:`
       : 'Hozircha majburiy obuna kanallari yo‘q.'}`;
     return edit(query, text, keyboard(rows));
+  }
+
+  async function showSpinPrizes(query) {
+    const prizesList = await spinPrizes.find({}).sort({ createdAt: 1 }).toArray();
+    const lines = prizesList.map((prize, index) =>
+      `${index + 1}. <b>${escapeHtml(prize.name)}</b> — ehtimol ${prize.weight}, qolgan ${prize.remaining}/${prize.quantity}`
+    );
+    const rows = prizesList.map((prize) => [
+      callbackButton(`🗑 ${prize.name.slice(0, 40)}`, `adm:spindel:${prize._id}`, 'danger')
+    ]);
+    rows.push([callbackButton('➕ Sovrin qo‘shish', 'adm:spinadd', 'success')]);
+    rows.push([callbackButton('⬅️ Orqaga', 'adm:menu')]);
+    return edit(
+      query,
+      `🎡 <b>Spin sovrinlari</b>\n\n${lines.join('\n') || 'Hali sovrinlar kiritilmagan.'}\n\n` +
+        'Vazn qanchalik katta bo‘lsa, sovrin tushish ehtimoli shunchalik yuqori. ' +
+        'Ehtimol qolgan sovrinlarning vazniga qarab hisoblanadi.',
+      keyboard(rows)
+    );
   }
 
   async function statistics() {
@@ -406,6 +429,50 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
       ]));
       return true;
     }
+    if (state.step === 'spin_prize_name') {
+      if (!text || text.length > 64) {
+        await send(message.chat.id, '❌ Sovrin nomi 1–64 belgidan iborat bo‘lsin. Nomini qayta yuboring.');
+        return true;
+      }
+      state.prize = { name: text };
+      state.step = 'spin_prize_weight';
+      await send(message.chat.id, '🎯 Sovrin tushish ehtimolini kiriting (1–10000). Qiymat katta bo‘lsa, sovrin ko‘proq tushadi.');
+      return true;
+    }
+    if (state.step === 'spin_prize_weight') {
+      const weight = Number(text);
+      if (!/^\d+$/.test(text) || !Number.isInteger(weight) || weight < 1 || weight > 10000) {
+        await send(message.chat.id, '❌ Ehtimol qiymati 1–10000 oralig‘ida butun son bo‘lsin. Qaytadan kiriting.');
+        return true;
+      }
+      state.prize.weight = weight;
+      state.step = 'spin_prize_quantity';
+      await send(message.chat.id, '🔢 Ushbu sovrindan nechta borligini kiriting (1–100000).');
+      return true;
+    }
+    if (state.step === 'spin_prize_quantity') {
+      const quantity = Number(text);
+      if (!/^\d+$/.test(text) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000) {
+        await send(message.chat.id, '❌ Sovrin soni 1–100000 oralig‘ida butun son bo‘lsin. Qaytadan kiriting.');
+        return true;
+      }
+      if (await spinPrizes.countDocuments({}) >= MAX_SPIN_PRIZES) {
+        states.delete(adminId);
+        await send(message.chat.id, '❌ Ko‘pi bilan 12 ta spin sovrini qo‘shish mumkin.', adminKeyboard());
+        return true;
+      }
+      await spinPrizes.insertOne({
+        _id: randomBytes(6).toString('hex'),
+        name: state.prize.name,
+        weight: state.prize.weight,
+        quantity,
+        remaining: quantity,
+        createdAt: new Date()
+      });
+      states.delete(adminId);
+      await send(message.chat.id, `✅ <b>${escapeHtml(state.prize.name)}</b> spin sovrinlariga qo‘shildi.`, adminKeyboard());
+      return true;
+    }
     if (state.step === 'broadcast_button_url') {
       try {
         state.button.url = parseButtonUrl(message.text);
@@ -485,6 +552,22 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
       }
       if (data === 'adm:stats') return showStats(query);
       if (data === 'adm:ch') return showChannels(query);
+      if (data === 'adm:spin') return showSpinPrizes(query);
+      if (data === 'adm:spinadd') {
+        if (await spinPrizes.countDocuments({}) >= MAX_SPIN_PRIZES) {
+          return send(query.message.chat.id, '❌ Ko‘pi bilan 12 ta spin sovrini qo‘shish mumkin.', adminKeyboard());
+        }
+        states.set(adminId, { step: 'spin_prize_name' });
+        return send(
+          query.message.chat.id,
+          '🎁 Yangi sovrin nomini yuboring (1–64 belgi). Bekor qilish: /cancel',
+          keyboard([[callbackButton('❌ Bekor qilish', 'adm:cancel')]])
+        );
+      }
+      if (data.startsWith('adm:spindel:')) {
+        await spinPrizes.deleteOne({ _id: data.slice('adm:spindel:'.length) });
+        return showSpinPrizes(query);
+      }
       if (data === 'adm:chadd') {
         states.set(adminId, { step: 'channel_add' });
         return edit(
