@@ -63,6 +63,53 @@ function loadMusicPreferences() {
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app = document.getElementById('app');
 let me, bot, quiz, draft, editing, play, busy = false, pendingLetterText = '';
+let spinAudioContext = null;
+let lastSpinTickIndex = -1;
+
+function getSpinAudioContext() {
+  if (!spinAudioContext) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    spinAudioContext = new AudioContextClass();
+  }
+  if (spinAudioContext.state === 'suspended') void spinAudioContext.resume();
+  return spinAudioContext;
+}
+
+function playSpinTick(progress = 1) {
+  const context = getSpinAudioContext();
+  if (!context) return;
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = 'triangle';
+  oscillator.frequency.setValueAtTime(420 + progress * 220, context.currentTime);
+  gain.gain.setValueAtTime(0.0001, context.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.09, context.currentTime + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.055);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(context.currentTime);
+  oscillator.stop(context.currentTime + 0.06);
+}
+
+function playSpinFinishSound() {
+  const context = getSpinAudioContext();
+  if (!context) return;
+  [523.25, 659.25, 783.99].forEach((frequency, index) => {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const start = context.currentTime + index * 0.09;
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.11, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + 0.23);
+  });
+}
 const launchParams = new URLSearchParams(location.search);
 const startId = launchParams.get('quiz') || '';
 const launchLetterId = launchParams.get('letter') || '';
@@ -742,11 +789,19 @@ const actions = {
     const targetMod = ((target % SPIN_TAU) + SPIN_TAU) % SPIN_TAU;
     const delta = SPIN_TAU * 6 + targetMod;
     let startedAt = null;
+    lastSpinTickIndex = -1;
     await new Promise((resolve) => {
       function frame(now) {
         startedAt ??= now;
         const progress = Math.min((now - startedAt) / 4000, 1);
         const rotation = delta * (1 - Math.pow(1 - progress, 4));
+        const tickIndex = Math.floor(
+          ((((rotation % SPIN_TAU) + SPIN_TAU) % SPIN_TAU) / equalSegmentAngle)
+        );
+        if (tickIndex !== lastSpinTickIndex) {
+          playSpinTick(progress);
+          lastSpinTickIndex = tickIndex;
+        }
         drawSpinWheel(canvas, prizes, rotation);
         if (progress < 1) requestAnimationFrame(frame);
         else resolve();
@@ -754,6 +809,7 @@ const actions = {
       requestAnimationFrame(frame);
     });
     if (typeof navigator.vibrate === 'function') navigator.vibrate([80, 40, 120]);
+    playSpinFinishSound();
     me = await api('me');
     screens.spin();
   },

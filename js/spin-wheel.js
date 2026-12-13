@@ -14,6 +14,53 @@
   const list = document.getElementById('spin-list');
   let prizes = [];
   let spinning = false;
+  let audioContext = null;
+  let lastTickIndex = -1;
+
+  function getAudioContext() {
+    if (!audioContext) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return null;
+      audioContext = new AudioContextClass();
+    }
+    if (audioContext.state === 'suspended') void audioContext.resume();
+    return audioContext;
+  }
+
+  function playTick(progress = 1) {
+    const context = getAudioContext();
+    if (!context) return;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.setValueAtTime(420 + progress * 220, context.currentTime);
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.09, context.currentTime + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.055);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(context.currentTime);
+    oscillator.stop(context.currentTime + 0.06);
+  }
+
+  function playFinishSound() {
+    const context = getAudioContext();
+    if (!context) return;
+    [523.25, 659.25, 783.99].forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const start = context.currentTime + index * 0.09;
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.11, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.23);
+    });
+  }
 
   function readPrizes() {
     prizes = list.value
@@ -161,16 +208,25 @@
     const delta = TAU * 6 + (((targetMod - from) % TAU) + TAU) % TAU;
     const duration = 4000;
     let startedAt = null;
+    lastTickIndex = -1;
 
     function frame(now) {
       startedAt ??= now;
       const progress = Math.min((now - startedAt) / duration, 1);
       rotation = from + delta * (1 - Math.pow(1 - progress, 4));
+      const tickIndex = Math.floor(
+        ((((rotation % TAU) + TAU) % TAU) / equalSegmentAngle)
+      );
+      if (tickIndex !== lastTickIndex) {
+        playTick(progress);
+        lastTickIndex = tickIndex;
+      }
       draw();
       if (progress < 1) {
         requestAnimationFrame(frame);
       } else {
         result.textContent = `🎉 ${winner.name}`;
+        playFinishSound();
         if (typeof navigator.vibrate === 'function') navigator.vibrate([80, 40, 120]);
         spinning = false;
         centerButton.disabled = false;

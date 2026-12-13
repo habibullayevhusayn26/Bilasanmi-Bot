@@ -23,6 +23,8 @@ test('spin animation lasts four seconds and vibrates after stopping', async () =
   assert.match(app, /requestAnimationFrame\(frame\)/);
   assert.match(app, /4000/);
   assert.match(app, /navigator\.vibrate\(\[80, 40, 120\]\)/);
+  assert.match(app, /playSpinTick/);
+  assert.match(app, /playSpinFinishSound/);
   assert.match(app, /drawSpinWheel\(canvas, prizes, rotation\)/);
   assert.match(css, /width:min\(86vw,360px\)/);
 });
