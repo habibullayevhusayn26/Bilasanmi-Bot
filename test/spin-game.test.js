@@ -108,18 +108,29 @@ test('does not consume a spin when no prize is in stock', async () => {
   assert.equal(store.endedSessions, 1);
 });
 
-test('requires configured prize probabilities to total 100 percent before spinning', async () => {
+test('allows configured prize probabilities below 200 percent', async () => {
   const store = createSpinStore([{ _id: 'gift', name: 'Sovrin', probabilityPercent: 80, remaining: 1 }]);
+
+  const result = await spinOnce({ ...store, userId: 'friend' });
+  assert.equal(result.prizeName, 'Sovrin');
+  assert.equal(store.inventory[0].remaining, 0);
+  assert.equal(store.spinRecords.length, 1);
+});
+
+test('rejects configured prize probabilities above 200 percent', async () => {
+  const store = createSpinStore([
+    { _id: 'gift', name: 'Sovrin', probabilityPercent: 180, remaining: 1 },
+    { _id: 'other', name: 'Boshqa', probabilityPercent: 40, remaining: 1 }
+  ]);
 
   await assert.rejects(
     spinOnce({ ...store, userId: 'friend' }),
     (error) => error instanceof SpinError && error.code === 'SPIN_ODDS_NOT_CONFIGURED'
   );
-  assert.equal(store.inventory[0].remaining, 1);
   assert.equal(store.spinRecords.length, 0);
 });
 
-test('converts existing weighted prizes into percentages totaling 100', async () => {
+test('converts existing weighted prizes into percentages totaling 200', async () => {
   const prizes = [
     { _id: 'first', weight: 1 },
     { _id: 'second', weight: 3 }
@@ -136,7 +147,7 @@ test('converts existing weighted prizes into percentages totaling 100', async ()
     }
   });
 
-  assert.deepEqual(prizes.map((prize) => prize.probabilityPercent), [25, 75]);
-  assert.equal(prizes.reduce((total, prize) => total + prize.probabilityPercent, 0), 100);
+  assert.deepEqual(prizes.map((prize) => prize.probabilityPercent), [50, 150]);
+  assert.equal(prizes.reduce((total, prize) => total + prize.probabilityPercent, 0), 200);
   assert.equal('weight' in prizes[0], false);
 });

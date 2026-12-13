@@ -1,5 +1,7 @@
 import { randomInt } from 'node:crypto';
 
+export const SPIN_TOTAL_LIMIT = 200;
+
 export class SpinError extends Error {
   constructor(code, status, message) {
     super(message);
@@ -18,9 +20,9 @@ export async function migrateLegacySpinProbabilities(spinPrizes) {
   const configuredTotal = prizes
     .filter((prize) => prize.probabilityPercent !== undefined)
     .reduce((total, prize) => total + prize.probabilityPercent, 0);
-  const remainingPercent = 100 - configuredTotal;
+  const remainingPercent = SPIN_TOTAL_LIMIT - configuredTotal;
   if (remainingPercent < 0) {
-    throw new Error('Configured spin prize probabilities exceed 100%.');
+    throw new Error(`Configured spin prize probabilities exceed ${SPIN_TOTAL_LIMIT}%.`);
   }
   const totalWeight = legacyPrizes.reduce((total, prize) => total + prize.weight, 0);
   const allocations = legacyPrizes.map((prize) => {
@@ -66,8 +68,8 @@ export async function spinOnce({ mongoClient, spinPrizes, spins, users, userId }
       }
       const configuredPrizes = await spinPrizes.find({}, { session }).toArray();
       const configuredTotal = configuredPrizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
-      if (configuredTotal !== 100) {
-        throw new SpinError('SPIN_ODDS_NOT_CONFIGURED', 409, 'Baraban sovrinlarining ehtimoli jami 100% bo‘lishi kerak.');
+      if (configuredTotal > SPIN_TOTAL_LIMIT) {
+        throw new SpinError('SPIN_ODDS_NOT_CONFIGURED', 409, 'Baraban sovrinlarining ehtimoli jami 200% dan oshmasligi kerak.');
       }
       const availablePrizes = configuredPrizes.filter((prize) => prize.remaining > 0);
       const prize = chooseSpinPrize(availablePrizes);

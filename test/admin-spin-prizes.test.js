@@ -83,17 +83,17 @@ test('admin prize entry validates each answer and keeps the current step active'
   assert.equal(prizes.length, 1);
 });
 
-test('admin cannot configure prize probabilities above 100 percent', async () => {
+test('admin cannot configure prize probabilities above 200 percent', async () => {
   const { panel, prizes, sent } = createPanel([
     { _id: 'existing', name: 'Mavjud', probabilityPercent: 70, quantity: 2, remaining: 2 }
   ]);
   await beginPrizeEntry(panel);
   await sendAdminText(panel, 'Yangi sovrin');
-  await sendAdminText(panel, '40');
-  assert.match(sent[sent.length - 1].payload.text, /eng katta foiz: <b>30%/);
-  await sendAdminText(panel, '30');
+  await sendAdminText(panel, '140');
+  assert.match(sent[sent.length - 1].payload.text, /eng katta foiz: <b>130%/);
+  await sendAdminText(panel, '130');
   await sendAdminText(panel, '5');
 
   assert.equal(prizes.length, 2);
-  assert.equal(prizes[1].probabilityPercent, 30);
+  assert.equal(prizes[1].probabilityPercent, 130);
 });

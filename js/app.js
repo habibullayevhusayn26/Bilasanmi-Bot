@@ -544,8 +544,8 @@ async function boot() {
         claimRequested: false,
         canClaim: false,
         prizes: [
-          { id: 'demo-1', name: 'Bonus', probabilityPercent: 30, remaining: 10 },
-          { id: 'demo-2', name: 'Sovrin', probabilityPercent: 70, remaining: 5 }
+          { id: 'demo-1', name: 'Bonus', probabilityPercent: 60, remaining: 10 },
+          { id: 'demo-2', name: 'Sovrin', probabilityPercent: 140, remaining: 5 }
         ]
       }
     };

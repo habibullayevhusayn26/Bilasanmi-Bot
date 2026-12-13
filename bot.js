@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MongoClient } from 'mongodb';
 import { createAdminPanel } from './admin.js';
-import { migrateLegacySpinProbabilities, SpinError, spinOnce } from './services/spinGame.js';
+import { migrateLegacySpinProbabilities, SPIN_TOTAL_LIMIT, SpinError, spinOnce } from './services/spinGame.js';
 import {
   buildResultsCard,
   configureResultsCard,
@@ -361,7 +361,7 @@ async function handleApi(action, body, user) {
         claimRequested: Boolean(spin?.claimRequestedAt),
         friendSpinCount,
         friendsRequired: 5,
-        probabilitiesConfigured: totalSpinProbability === 100,
+        probabilitiesConfigured: totalSpinProbability <= SPIN_TOTAL_LIMIT,
         canClaim: Boolean(spin?.prizeName && !spin.claimRequestedAt && friendSpinCount >= 5),
         prizes: availablePrizes.map((prize) => ({
           id: String(prize._id),
