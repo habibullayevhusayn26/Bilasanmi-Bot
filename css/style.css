@@ -105,6 +105,7 @@ button.row{cursor:pointer}
 .spin-wheel-label-small b{font-size:9px}
 .spin-wheel-label-tiny{width:38px;min-height:28px}
 .spin-wheel-label-tiny b{font-size:10px}
+.spin-wheel-label-hidden{display:none!important}
 .spin-wheel-hub{position:absolute;top:50%;left:50%;display:grid;place-items:center;width:58px;height:58px;border:4px solid #F2F8FB;border-radius:50%;background:#12303D;font-size:27px;transform:translate(-50%,-50%);box-shadow:0 3px 10px #0006}
 .spin-pointer{position:absolute;top:7px;left:50%;z-index:1;width:0;height:0;border-left:17px solid transparent;border-right:17px solid transparent;border-top:32px solid #FFD27A;filter:drop-shadow(0 3px 3px #0007);transform:translateX(-50%)}
 .spin-result{align-items:center;text-align:center}

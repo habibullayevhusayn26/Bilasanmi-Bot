@@ -285,10 +285,10 @@ function spinWheel(prizes) {
     const segmentAngle = angle - start;
     const rawName = String(prize.name || 'Sovrin').trim();
     const nameLines = wrapSpinPrizeName(rawName);
-    const label = segmentAngle < 24
-      ? `<b>${index + 1}</b><small>${prize.probabilityPercent}%</small>`
+    const label = segmentAngle < 28
+      ? ''
       : `<b>${nameLines.map(line => esc(line)).join('<br>')}</b>`;
-    const labelSize = segmentAngle < 24 ? 'tiny' : segmentAngle < 38 ? 'small' : 'large';
+    const labelSize = segmentAngle < 28 ? 'hidden' : segmentAngle < 38 ? 'small' : 'large';
     let textAngle = middle;
     if (textAngle > 90 && textAngle < 270) textAngle -= 180;
     return `<span class="spin-wheel-label spin-wheel-label-${labelSize}" title="${esc(rawName)}" style="--label-angle:${textAngle}deg">${label}</span>`;
