@@ -95,8 +95,8 @@ button.row{cursor:pointer}
 .spin-home p{margin-top:5px;color:#D1E5EC;font-size:14px}
 .spin-home .btn{width:100%}
 .spin-wheel-wrap{position:relative;display:grid;place-items:center;padding:18px 0}
-.spin-wheel{position:relative;width:min(78vw,290px);aspect-ratio:1;border:8px solid #F2F8FB;border-radius:50%;box-shadow:0 0 0 5px #FFD27A,0 12px 30px #0006;transition:transform 3.6s cubic-bezier(.12,.72,.12,1);will-change:transform}
-.spin-wheel-label{position:absolute;top:50%;left:50%;width:72px;overflow:hidden;color:#12303D;font-size:11px;font-weight:900;text-align:center;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.spin-wheel{--label-radius:calc(min(86vw,360px)/2 - 35px);position:relative;width:min(86vw,360px);aspect-ratio:1;border:9px solid #F2F8FB;border-radius:50%;box-shadow:0 0 0 6px #FFD27A,0 16px 36px #0006;transition:transform 4s cubic-bezier(.12,.72,.12,1);will-change:transform}
+.spin-wheel-label{position:absolute;top:50%;left:50%;width:72px;overflow:hidden;color:#12303D;font-size:11px;font-weight:900;text-align:center;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;transform:translate(-50%,-50%) rotate(var(--label-angle)) translateY(calc(0px - var(--label-radius))) rotate(var(--label-back-angle))}
 .spin-wheel-hub{position:absolute;top:50%;left:50%;display:grid;place-items:center;width:58px;height:58px;border:4px solid #F2F8FB;border-radius:50%;background:#12303D;font-size:27px;transform:translate(-50%,-50%);box-shadow:0 3px 10px #0006}
 .spin-pointer{position:absolute;top:7px;left:50%;z-index:1;width:0;height:0;border-left:17px solid transparent;border-right:17px solid transparent;border-top:32px solid #FFD27A;filter:drop-shadow(0 3px 3px #0007);transform:translateX(-50%)}
 .spin-result{align-items:center;text-align:center}

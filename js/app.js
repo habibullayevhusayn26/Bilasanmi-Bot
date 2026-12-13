@@ -280,7 +280,7 @@ function spinWheel(prizes) {
     stops.push(`${color} ${start}deg ${angle}deg`);
     const middle = (start + angle) / 2;
     const label = Array.from(prize.name).slice(0, 12).join('');
-    return `<span class="spin-wheel-label" style="transform:translate(-50%,-50%) rotate(${middle}deg) translateY(-91px) rotate(${-middle}deg)">${esc(label)}</span>`;
+    return `<span class="spin-wheel-label" style="--label-angle:${middle}deg;--label-back-angle:${-middle}deg">${esc(label)}</span>`;
   }).join('');
   return { background: `conic-gradient(${stops.join(',')})`, labels };
 }
@@ -529,7 +529,27 @@ async function openQuiz(id) {
 async function home() { me = await api('me'); screens.home(); }
 async function boot() {
   if (!(tg && tg.initData)) { // brauzerda ochilsa: faqat ko'rinish
-    me = { id: 'demo', name: 'Aziz', referrals: [], receivedLetters: [], sentLetters: [], quizzes: [] }; screens.home();
+    me = {
+      id: 'demo',
+      name: 'Aziz',
+      referrals: [],
+      receivedLetters: [],
+      sentLetters: [],
+      quizzes: [],
+      spin: {
+        hasSpun: false,
+        friendSpinCount: 0,
+        friendsRequired: 5,
+        probabilitiesConfigured: true,
+        claimRequested: false,
+        canClaim: false,
+        prizes: [
+          { id: 'demo-1', name: 'Bonus', probabilityPercent: 30, remaining: 10 },
+          { id: 'demo-2', name: 'Sovrin', probabilityPercent: 70, remaining: 5 }
+        ]
+      }
+    };
+    screens.spin();
     return toast('Ko‘rish rejimi: saqlash faqat Telegram ichida ishlaydi');
   }
   if (startId) return openQuiz(startId);
@@ -537,6 +557,7 @@ async function boot() {
   if (launchLetterId) {
     if (me.receivedLetters?.some(letter => letter.id === launchLetterId)) return screens.openLetter(launchLetterId);
   }
+  if (me.spin && !me.spin.hasSpun) return screens.spin();
   screens.home();
 }
 
@@ -599,6 +620,8 @@ const actions = {
     toast(result.recipientCount === 1 ? 'Maktub bitta do‘stga yuborildi.' : 'Maktub yuborildi.');
   },
   async spinNow() {
+    const wheelButton = document.querySelector('[data-a="spinNow"]');
+    if (wheelButton) wheelButton.disabled = true;
     const result = await api('spin');
     const wheel = document.getElementById('spin-wheel');
     const prizes = me.spin.prizes;
@@ -613,7 +636,8 @@ const actions = {
       }
       start += angle;
     }
-    await new Promise(resolve => setTimeout(resolve, 3600));
+    await new Promise(resolve => setTimeout(resolve, 4000));
+    if (typeof navigator.vibrate === 'function') navigator.vibrate([80, 40, 120]);
     me = await api('me');
     screens.spin();
   },
