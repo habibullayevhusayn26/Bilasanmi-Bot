@@ -17,7 +17,7 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>]/g, (char) => ({
 }[char]));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, spinPrizes, adminIds, botId }) {
+export function createAdminPanel({ telegramApi, users, quizzes, channels, broadcasts, spinPrizes, adminIds, botId, webAppUrl }) {
   const states = new Map();
   let job = null;
   const back = keyboard([[callbackButton('⬅️ Orqaga', 'adm:menu')]]);
@@ -34,7 +34,10 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
         callbackButton('👥 Foydalanuvchilar', 'admin:users'),
         callbackButton('❌ Yopish', 'admin:close', 'danger')
       ],
-      [callbackButton('🎡 Spin sovrinlari', 'adm:spin')]
+      [
+        callbackButton('🎡 Spin sovrinlari', 'adm:spin'),
+        callbackButton('🎮 Barabanni sinash', 'adm:spin-test')
+      ]
     ]);
   }
 
@@ -573,6 +576,18 @@ export function createAdminPanel({ telegramApi, users, quizzes, channels, broadc
       if (data === 'adm:stats') return showStats(query);
       if (data === 'adm:ch') return showChannels(query);
       if (data === 'adm:spin') return showSpinPrizes(query);
+      if (data === 'adm:spin-test') {
+        if (!webAppUrl) return send(query.message.chat.id, '❌ WEB_APP_URL sozlanmagan.');
+        const url = new URL(webAppUrl);
+        url.searchParams.set('startapp', 'spin');
+        return send(
+          query.message.chat.id,
+          '🎮 <b>Admin baraban sinovi</b>\n\nBu rejimda baraban cheksiz aylantiriladi; sovrin donasi va foydalanuvchi limitiga taʼsir qilinmaydi.',
+          keyboard([[
+            { text: '🎡 Barabanni ochish', web_app: { url: url.toString() }, style: 'primary' }
+          ]])
+        );
+      }
       if (data === 'adm:spinadd') {
         if (await spinPrizes.countDocuments({}) >= MAX_SPIN_PRIZES) {
           return send(query.message.chat.id, '❌ Ko‘pi bilan 12 ta spin sovrini qo‘shish mumkin.', adminKeyboard());

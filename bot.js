@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MongoClient } from 'mongodb';
 import { createAdminPanel } from './admin.js';
-import { migrateLegacySpinProbabilities, SPIN_TOTAL_LIMIT, SpinError, spinOnce } from './services/spinGame.js';
+import { chooseSpinPrize, migrateLegacySpinProbabilities, SPIN_TOTAL_LIMIT, SpinError, spinOnce } from './services/spinGame.js';
 import {
   buildResultsCard,
   configureResultsCard,
@@ -70,12 +70,15 @@ const MIME_TYPES = {
 const NO_CACHE_FILES = new Set([
   '/',
   '/index.html',
+  '/spin-wheel.html',
   '/css/style.css',
   '/js/app.js',
   '/js/holiday.js'
 ]);
 const STATIC_FILES = new Map([
   ['/', path.join(ROOT, 'index.html')],
+  ['/spin-wheel.html', path.join(ROOT, 'spin-wheel.html')],
+  ['/js/spin-wheel.js', path.join(ROOT, 'js', 'spin-wheel.js')],
   ['/index.html', path.join(ROOT, 'index.html')],
   ['/css/style.css', path.join(ROOT, 'css', 'style.css')],
   ['/js/app.js', path.join(ROOT, 'js', 'app.js')],
@@ -352,17 +355,19 @@ async function handleApi(action, body, user) {
     ]);
     const totalSpinProbability = configuredPrizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
     const availablePrizes = configuredPrizes.filter((prize) => prize.remaining > 0);
+    const isAdminUser = ADMIN_IDS.has(user.id);
     return {
       id: user.id,
       name: user.name,
+      isAdmin: isAdminUser,
       spin: {
-        hasSpun: Boolean(spin),
-        prizeName: spin?.prizeName || '',
-        claimRequested: Boolean(spin?.claimRequestedAt),
+        hasSpun: isAdminUser ? false : Boolean(spin),
+        prizeName: isAdminUser ? '' : (spin?.prizeName || ''),
+        claimRequested: isAdminUser ? false : Boolean(spin?.claimRequestedAt),
         friendSpinCount,
         friendsRequired: 5,
         probabilitiesConfigured: totalSpinProbability <= SPIN_TOTAL_LIMIT,
-        canClaim: Boolean(spin?.prizeName && !spin.claimRequestedAt && friendSpinCount >= 5),
+        canClaim: isAdminUser ? false : Boolean(spin?.prizeName && !spin.claimRequestedAt && friendSpinCount >= 5),
         prizes: availablePrizes.map((prize) => ({
           id: String(prize._id),
           name: prize.name,
@@ -399,6 +404,17 @@ async function handleApi(action, body, user) {
   }
 
   if (action === 'spin') {
+    if (ADMIN_IDS.has(user.id)) {
+      const prizes = await spinPrizes.find({ remaining: { $gt: 0 } }).toArray();
+      const prize = chooseSpinPrize(prizes);
+      if (!prize) throw new HttpError(503, 'Hozircha sovrinlar qolmagan.');
+      return {
+        prizeId: prize._id,
+        prizeName: prize.name,
+        adminTestSpin: true,
+        ...botInfo()
+      };
+    }
     let result;
     try {
       result = await spinOnce({ mongoClient, spinPrizes, spins, users, userId: user.id });
@@ -945,7 +961,8 @@ async function startTelegramBot() {
   botId = me.id;
   configureResultsCard({ quizzes, telegramApi, botToken: BOT_TOKEN, botUsername });
   adminPanel = createAdminPanel({
-    telegramApi, users, quizzes, channels, broadcasts, spinPrizes, adminIds: ADMIN_IDS, botId
+    telegramApi, users, quizzes, channels, broadcasts, spinPrizes, adminIds: ADMIN_IDS, botId,
+    webAppUrl: WEB_APP_URL
   });
   await Promise.all([
     setLocalizedBotNames(telegramApi),

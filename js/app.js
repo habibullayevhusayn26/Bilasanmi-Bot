@@ -581,6 +581,7 @@ const screens = {
     }
     show(`${back}
       <h1 class="center">🎡 Bepul spin barabani</h1>
+      ${me.isAdmin ? '<p class="center muted">Admin sinov rejimi: barabanni cheksiz aylantirishingiz mumkin.</p>' : ''}
       <p class="center muted">Barabanni bir marta aylantiring — sovriningizni yutib oling!</p>
       ${spin.probabilitiesConfigured && spin.prizes.length
         ? `<div class="spin-wheel-wrap"><div class="spin-pointer"></div>

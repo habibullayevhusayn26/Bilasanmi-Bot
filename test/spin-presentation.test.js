@@ -34,3 +34,19 @@ test('many prizes use compact labels and long names are wrapped', async () => {
   assert.match(app, /ctx\.fillText/);
   assert.match(app, /SPIN_COLORS/);
 });
+
+test('standalone spin wheel files are present and implement canvas rotation', async () => {
+  const [html, js] = await Promise.all([
+    readFile(new URL('../spin-wheel.html', import.meta.url), 'utf8'),
+    readFile(new URL('../js/spin-wheel.js', import.meta.url), 'utf8')
+  ]);
+  assert.match(html, /<canvas id="spin-wheel"/);
+  assert.match(html, /<button id="spin-center"/);
+  assert.match(html, /<script src="\/js\/spin-wheel\.js"><\/script>/);
+  assert.doesNotMatch(html, /<script>[\s\S]*const TAU/);
+  assert.match(js, /list\.addEventListener\('input'/);
+  assert.match(js, /list\.disabled = true/);
+  assert.match(js, /requestAnimationFrame\(frame\)/);
+  assert.match(js, /4000/);
+  assert.match(js, /navigator\.vibrate/);
+});

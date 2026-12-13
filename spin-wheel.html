@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baraban</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center;
+           background: #09182F; color: #F2F8FB; font-family: system-ui, sans-serif; }
+    .spin-page { width: min(94vw, 440px); padding: 18px; text-align: center; }
+    .spin-wheel-wrap { position: relative; width: min(86vw, 360px); aspect-ratio: 1; margin: 30px auto 18px; }
+    .spin-wheel { display: block; width: 100%; height: 100%; border-radius: 50%;
+                  box-shadow: 0 0 0 6px #FFD23F, 0 16px 36px #0007; }
+    .spin-pointer { position: absolute; z-index: 3; top: -14px; left: 50%; transform: translateX(-50%);
+                    border-left: 18px solid transparent; border-right: 18px solid transparent;
+                    border-top: 38px solid #FFD23F; filter: drop-shadow(0 3px 3px #0007); }
+    .spin-center { position: absolute; z-index: 4; top: 50%; left: 50%; transform: translate(-50%, -50%);
+                   width: 86px; height: 86px; border: 5px solid #FFF; border-radius: 50%;
+                   background: #FFD23F; color: #09182F; font-size: 25px; font-weight: 900;
+                   cursor: pointer; box-shadow: 0 4px 12px #0005; }
+    .spin-center:disabled { opacity: .65; cursor: default; }
+    .spin-result { min-height: 34px; margin: 12px 0; color: #FFD23F; font-size: 20px; font-weight: 900; }
+    .spin-list { width: 100%; padding: 12px; border: 0; border-radius: 10px; font: inherit; resize: vertical; }
+    .spin-hint { display: block; margin: 8px 0; font-size: 14px; opacity: .8; text-align: left; }
+  </style>
+</head>
+<body>
+  <main class="spin-page">
+    <h1>🎡 Baraban</h1>
+    <div class="spin-result" id="spin-result">Barabanni aylantiring</div>
+    <div class="spin-wheel-wrap">
+      <div class="spin-pointer"></div>
+      <canvas id="spin-wheel" class="spin-wheel" width="1000" height="1000"></canvas>
+      <button id="spin-center" class="spin-center" type="button">SPIN</button>
+    </div>
+    <label class="spin-hint" for="spin-list">Har qatorga bitta variant. Imkoniyatni o'zgartirish uchun <b>Ism: 30</b> deb yozing (yozilmasa 10).</label>
+    <textarea id="spin-list" class="spin-list" rows="11">Ali
+Vali
+Madina
+Sardor
+Nilufar
+Jasur
+Dilnoza
+Bekzod
+Zarina
+Otabek</textarea>
+  </main>
+  <script src="/js/spin-wheel.js"></script>
+</body>
+</html>
