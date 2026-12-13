@@ -14,14 +14,14 @@ test('spin deep link opens the wheel or prize result through the start parameter
   assert.match(app, /if \(launchSpin \|\| \(me\.spin && !me\.spin\.hasSpun\)\) return screens\.spin\(\);/);
 });
 
-test('spin animation lasts four seconds and vibrates after stopping', async () => {
+test('spin animation lasts six seconds and vibrates after stopping', async () => {
   const [app, css] = await Promise.all([
     readFile(new URL('../js/app.js', import.meta.url), 'utf8'),
     readFile(new URL('../css/style.css', import.meta.url), 'utf8')
   ]);
   assert.match(app, /SPIN_TAU \* 6/);
   assert.match(app, /requestAnimationFrame\(frame\)/);
-  assert.match(app, /4000/);
+  assert.match(app, /6000/);
   assert.match(app, /navigator\.vibrate\(\[80, 40, 120\]\)/);
   assert.match(app, /playSpinTick/);
   assert.match(app, /playSpinFinishSound/);
@@ -62,7 +62,7 @@ test('standalone spin wheel files are present and implement canvas rotation', as
   assert.match(js, /list\.addEventListener\('input'/);
   assert.match(js, /list\.disabled = true/);
   assert.match(js, /requestAnimationFrame\(frame\)/);
-  assert.match(js, /4000/);
+  assert.match(js, /6000/);
   assert.match(js, /navigator\.vibrate/);
   assert.doesNotMatch(js, /lines\.slice\(0, 3\)/);
 });

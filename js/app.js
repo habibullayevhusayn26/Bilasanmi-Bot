@@ -793,7 +793,7 @@ const actions = {
     await new Promise((resolve) => {
       function frame(now) {
         startedAt ??= now;
-        const progress = Math.min((now - startedAt) / 4000, 1);
+        const progress = Math.min((now - startedAt) / 6000, 1);
         const rotation = delta * (1 - Math.pow(1 - progress, 4));
         const tickIndex = Math.floor(
           ((((rotation % SPIN_TAU) + SPIN_TAU) % SPIN_TAU) / equalSegmentAngle)

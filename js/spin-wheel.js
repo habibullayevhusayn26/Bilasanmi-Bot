@@ -206,7 +206,7 @@
     const targetMod = ((target % TAU) + TAU) % TAU;
     const from = rotation;
     const delta = TAU * 6 + (((targetMod - from) % TAU) + TAU) % TAU;
-    const duration = 4000;
+    const duration = 6000;
     let startedAt = null;
     lastTickIndex = -1;
 
