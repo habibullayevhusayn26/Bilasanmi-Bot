@@ -19,17 +19,18 @@ test('spin animation lasts four seconds and vibrates after stopping', async () =
     readFile(new URL('../js/app.js', import.meta.url), 'utf8'),
     readFile(new URL('../css/style.css', import.meta.url), 'utf8')
   ]);
-  assert.match(app, /setTimeout\(resolve, 4000\)/);
+  assert.match(app, /SPIN_TAU \* 6/);
+  assert.match(app, /requestAnimationFrame\(frame\)/);
+  assert.match(app, /4000/);
   assert.match(app, /navigator\.vibrate\(\[80, 40, 120\]\)/);
-  assert.match(css, /transition:transform 4s/);
+  assert.match(app, /drawSpinWheel\(canvas, prizes, rotation\)/);
   assert.match(css, /width:min\(86vw,360px\)/);
 });
 
 test('many prizes use compact labels and long names are wrapped', async () => {
   const app = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /segmentAngle < 32/);
-  assert.match(app, /function wrapSpinPrizeName/);
-  assert.match(app, /spin-wheel-label-\$\{labelSize\}/);
-  assert.match(app, /nameLines\.map/);
-  assert.match(app, /function tangentSpinLabelAngle/);
+  assert.match(app, /function wrapCanvasPrizeName/);
+  assert.match(app, /drawSpinWheel/);
+  assert.match(app, /ctx\.fillText/);
+  assert.match(app, /SPIN_COLORS/);
 });

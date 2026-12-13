@@ -271,51 +271,111 @@ function referralProgress() {
 }
 
 function spinWheel(prizes) {
-  const totalProbability = prizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
-  if (!totalProbability) return { background: '', labels: '' };
-  const colors = ['#FFD27A', '#BFE6F7', '#6FE0A8', '#F3B1C6', '#C9B8FF', '#FFA77D'];
-  let angle = 0;
-  const stops = [];
-  const labels = prizes.map((prize, index) => {
-    const start = angle;
-    angle += prize.probabilityPercent * 360 / totalProbability;
-    const color = colors[index % colors.length];
-    stops.push(`${color} ${start}deg ${angle}deg`);
-    const middle = (start + angle) / 2;
-    const segmentAngle = angle - start;
-    const rawName = String(prize.name || 'Sovrin').trim();
-    const nameLines = wrapSpinPrizeName(rawName);
-    const label = `<b>${nameLines.map(line => esc(line)).join('<br>')}</b>`;
-    const labelSize = segmentAngle < 32 ? 'small' : 'large';
-    const textAngle = tangentSpinLabelAngle(middle);
-    return `<span class="spin-wheel-label spin-wheel-label-${labelSize}" title="${esc(rawName)}" style="--label-angle:${textAngle}deg">${label}</span>`;
-  }).join('');
-  return { background: `conic-gradient(${stops.join(',')})`, labels };
+  return { prizes };
 }
 
-function tangentSpinLabelAngle(middle) {
-  let angle = middle - 90;
-  if (angle > 90) angle -= 180;
-  if (angle < -90) angle += 180;
-  return Math.round(angle);
-}
+const SPIN_COLORS = [
+  '#427BB4',
+  '#D92B56',
+  '#F47A32',
+  '#D43A4B',
+  '#21A5A3',
+  '#7B50B2',
+  '#D83A63',
+  '#6FAF43',
+  '#4D79B8',
+  '#A53B73',
+  '#2BA7A0',
+  '#D34D54'
+];
+const SPIN_TAU = Math.PI * 2;
 
-function wrapSpinPrizeName(name) {
-  const words = String(name).replace(/\s+/g, ' ').trim().split(' ');
-  const text = words.join(' ');
-  if (text.length <= 12) return [text];
-
-  const splitAt = text.lastIndexOf(' ', 12);
-  if (splitAt > 4) {
-    return [
-      text.slice(0, splitAt).trim(),
-      text.slice(splitAt).trim().slice(0, 12).trim()
-    ];
+function wrapCanvasPrizeName(name, maxCharacters) {
+  const text = String(name || 'Sovrin').replace(/\s+/g, ' ').trim();
+  const words = text.split(' ');
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length <= maxCharacters) {
+      line = next;
+    } else {
+      if (line) lines.push(line);
+      line = word;
+    }
   }
-  return [
-    text.slice(0, 12).trim(),
-    text.slice(12, 24).trim()
-  ].filter(Boolean);
+  if (line) lines.push(line);
+  if (!lines.length) return [text];
+  return lines.slice(0, 3);
+}
+
+function drawSpinWheel(canvas, prizes, rotation = 0) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const size = canvas.width;
+  const center = size / 2;
+  const radius = size * 0.48;
+  ctx.clearRect(0, 0, size, size);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(center, center, radius, 0, SPIN_TAU);
+  ctx.fillStyle = '#10162A';
+  ctx.fill();
+  ctx.restore();
+
+  const total = prizes.reduce((sum, prize) => sum + prize.probabilityPercent, 0);
+  if (!total) return;
+  const count = prizes.length;
+  let angle = rotation;
+  prizes.forEach((prize, index) => {
+    const segmentAngle = prize.probabilityPercent * SPIN_TAU / total;
+    const end = angle + segmentAngle;
+    ctx.beginPath();
+    ctx.moveTo(center, center);
+    ctx.arc(center, center, radius, angle, end);
+    ctx.closePath();
+    ctx.fillStyle = SPIN_COLORS[index % SPIN_COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    const middle = angle + segmentAngle / 2;
+    const fontSize = count <= 6 ? 31 : count <= 8 ? 27 : count <= 10 ? 23 : 19;
+    const maxCharacters = count <= 6 ? 18 : count <= 8 ? 15 : 12;
+    ctx.save();
+    const labelRadius = radius * 0.68;
+    ctx.translate(
+      center + Math.cos(middle) * labelRadius,
+      center + Math.sin(middle) * labelRadius
+    );
+    let tangentAngle = middle + Math.PI / 2;
+    if (tangentAngle > Math.PI / 2 && tangentAngle < Math.PI * 1.5) tangentAngle += Math.PI;
+    ctx.rotate(tangentAngle);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowColor = '#00000033';
+    ctx.shadowBlur = 2;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
+    const lines = wrapCanvasPrizeName(prize.name, maxCharacters);
+    const lineHeight = fontSize * 1.08;
+    const firstLineY = -((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((line, lineIndex) => {
+      ctx.fillText(line, 0, firstLineY + lineIndex * lineHeight, radius * 0.58);
+    });
+    ctx.restore();
+    angle = end;
+  });
+
+  ctx.beginPath();
+  ctx.arc(center, center, radius * 0.19, 0, SPIN_TAU);
+  ctx.fillStyle = '#10162A';
+  ctx.fill();
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
 }
 
 function spinHomeCard() {
@@ -519,18 +579,20 @@ const screens = {
         <button class="btn line" data-a="home">Bosh sahifa</button>`);
       return;
     }
-    const wheel = spinWheel(spin.prizes);
     show(`${back}
       <h1 class="center">🎡 Bepul spin barabani</h1>
       <p class="center muted">Barabanni bir marta aylantiring — sovriningizni yutib oling!</p>
       ${spin.probabilitiesConfigured && spin.prizes.length
         ? `<div class="spin-wheel-wrap"><div class="spin-pointer"></div>
-            <div id="spin-wheel" class="spin-wheel" style="background:${wheel.background}">${wheel.labels}<span class="spin-wheel-hub">🎁</span></div>
+            <canvas id="spin-wheel" class="spin-wheel" width="1000" height="1000" aria-label="Sovrinlar barabani"></canvas>
+            <button class="spin-wheel-hub" type="button" data-a="spinNow" aria-label="Barabanni aylantirish">SPIN</button>
           </div>
           <p class="center muted">Sovrinni olish uchun majburiy kanallarga obuna bo‘ling va sizni taklif havolasi orqali ilk bor topgan 5 ta do‘stingiz ham spin qilsin.</p>
           <button class="btn gold" data-a="spinNow">🎡 Aylantirish</button>`
         : `<div class="card center muted">${spin.probabilitiesConfigured ? 'Hozircha sovrinlar qolmagan. Keyinroq qayta urinib ko‘ring.' : 'Baraban sovrinlari sozlanmoqda. Keyinroq qayta urinib ko‘ring.'}</div>`}
       <button class="btn line" data-a="home">Bosh sahifa</button>`);
+    const canvas = document.getElementById('spin-wheel');
+    drawSpinWheel(canvas, spin.prizes, 0);
   },
   openLetter(id) {
     const letter = (me?.receivedLetters || []).find(item => item.id === id);
@@ -656,20 +718,35 @@ const actions = {
     const wheelButton = document.querySelector('[data-a="spinNow"]');
     if (wheelButton) wheelButton.disabled = true;
     const result = await api('spin');
-    const wheel = document.getElementById('spin-wheel');
+    const canvas = document.getElementById('spin-wheel');
+    if (!canvas) return;
     const prizes = me.spin.prizes;
     const totalProbability = prizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
     let start = 0;
+    let winnerMiddle = 0;
     for (const prize of prizes) {
-      const angle = prize.probabilityPercent * 360 / totalProbability;
+      const angle = prize.probabilityPercent * SPIN_TAU / totalProbability;
       if (prize.id === result.prizeId) {
-        const middle = start + angle / 2;
-        wheel.style.transform = `rotate(${5 * 360 + (360 - middle) % 360}deg)`;
+        winnerMiddle = start + angle / 2;
         break;
       }
       start += angle;
     }
-    await new Promise(resolve => setTimeout(resolve, 4000));
+    const target = -Math.PI / 2 - winnerMiddle;
+    const targetMod = ((target % SPIN_TAU) + SPIN_TAU) % SPIN_TAU;
+    const delta = SPIN_TAU * 6 + targetMod;
+    let startedAt = null;
+    await new Promise((resolve) => {
+      function frame(now) {
+        startedAt ??= now;
+        const progress = Math.min((now - startedAt) / 4000, 1);
+        const rotation = delta * (1 - Math.pow(1 - progress, 4));
+        drawSpinWheel(canvas, prizes, rotation);
+        if (progress < 1) requestAnimationFrame(frame);
+        else resolve();
+      }
+      requestAnimationFrame(frame);
+    });
     if (typeof navigator.vibrate === 'function') navigator.vibrate([80, 40, 120]);
     me = await api('me');
     screens.spin();

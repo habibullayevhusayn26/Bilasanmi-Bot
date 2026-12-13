@@ -95,18 +95,8 @@ button.row{cursor:pointer}
 .spin-home p{margin-top:5px;color:#D1E5EC;font-size:14px}
 .spin-home .btn{width:100%}
 .spin-wheel-wrap{position:relative;display:grid;place-items:center;padding:18px 0}
-.spin-wheel{--label-radius:calc(min(86vw,360px)/2 - 35px);position:relative;width:min(86vw,360px);aspect-ratio:1;border:9px solid #F2F8FB;border-radius:50%;box-shadow:0 0 0 6px #FFD27A,0 16px 36px #0006;transition:transform 4s cubic-bezier(.12,.72,.12,1);will-change:transform}
-.spin-wheel-label{position:absolute;top:50%;left:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#12303D;text-shadow:0 1px 0 #FFFFFF66;font-weight:900;text-align:center;line-height:1.08;letter-spacing:.1px;pointer-events:none;transform:translate(-50%,-50%) rotate(var(--label-angle)) translateY(calc(0px - var(--label-radius)))}
-.spin-wheel-label b{font-size:10px;font-weight:900}
-.spin-wheel-label small{margin-top:3px;font-size:9px;font-weight:900}
-.spin-wheel-label-large{width:82px;min-height:36px}
-.spin-wheel-label-large b{max-width:82px;font-size:10px}
-.spin-wheel-label-small{width:48px;min-height:28px}
-.spin-wheel-label-small b{font-size:9px;line-height:1.08}
-.spin-wheel-label-tiny{width:38px;min-height:28px}
-.spin-wheel-label-tiny b{font-size:10px}
-.spin-wheel-label-hidden{display:none!important}
-.spin-wheel-hub{position:absolute;top:50%;left:50%;display:grid;place-items:center;width:58px;height:58px;border:4px solid #F2F8FB;border-radius:50%;background:#12303D;font-size:27px;transform:translate(-50%,-50%);box-shadow:0 3px 10px #0006}
+.spin-wheel{position:relative;width:min(86vw,360px);aspect-ratio:1;border:0;border-radius:50%;box-shadow:0 0 0 6px #FFD23F,0 16px 36px #0006;display:block}
+.spin-wheel-hub{position:absolute;top:50%;left:50%;display:grid;place-items:center;width:86px;height:86px;border:5px solid #F2F8FB;border-radius:50%;background:#FFD23F;color:#09182F;font-size:25px;font-weight:900;transform:translate(-50%,-50%);box-shadow:0 4px 12px #0005}
 .spin-pointer{position:absolute;top:7px;left:50%;z-index:1;width:0;height:0;border-left:17px solid transparent;border-right:17px solid transparent;border-top:32px solid #FFD27A;filter:drop-shadow(0 3px 3px #0007);transform:translateX(-50%)}
 .spin-result{align-items:center;text-align:center}
 .spin-prize-icon{font-size:58px;line-height:1;filter:drop-shadow(0 5px 8px #0005)}
