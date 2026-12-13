@@ -33,6 +33,7 @@ test('many prizes use compact labels and long names are wrapped', async () => {
   assert.match(app, /drawSpinWheel/);
   assert.match(app, /ctx\.fillText/);
   assert.match(app, /SPIN_COLORS/);
+  assert.doesNotMatch(app, /return lines\.slice\(0, 3\)/);
 });
 
 test('standalone spin wheel files are present and implement canvas rotation', async () => {
@@ -49,4 +50,5 @@ test('standalone spin wheel files are present and implement canvas rotation', as
   assert.match(js, /requestAnimationFrame\(frame\)/);
   assert.match(js, /4000/);
   assert.match(js, /navigator\.vibrate/);
+  assert.doesNotMatch(js, /lines\.slice\(0, 3\)/);
 });

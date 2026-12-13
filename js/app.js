@@ -306,7 +306,7 @@ function wrapCanvasPrizeName(name, maxCharacters) {
   }
   if (line) lines.push(line);
   if (!lines.length) return [text];
-  return lines.slice(0, 3);
+  return lines;
 }
 
 function drawSpinWheel(canvas, prizes, rotation = 0) {
@@ -342,24 +342,29 @@ function drawSpinWheel(canvas, prizes, rotation = 0) {
     ctx.stroke();
 
     const middle = angle + segmentAngle / 2;
-    const fontSize = count <= 6 ? 31 : count <= 8 ? 27 : count <= 10 ? 23 : 19;
-    const maxCharacters = count <= 6 ? 18 : count <= 8 ? 15 : 12;
+    const maxCharacters = count <= 6 ? 18 : count <= 8 ? 14 : 11;
+    const lines = wrapCanvasPrizeName(prize.name, maxCharacters);
+    const fontSize = Math.max(
+      14,
+      Math.min(
+        count <= 6 ? 32 : count <= 8 ? 28 : count <= 10 ? 24 : 20,
+        32 - (lines.length - 1) * 3
+      )
+    );
     ctx.save();
-    const labelRadius = radius * 0.68;
+    const labelRadius = radius * 0.66;
     ctx.translate(
       center + Math.cos(middle) * labelRadius,
       center + Math.sin(middle) * labelRadius
     );
-    let tangentAngle = middle + Math.PI / 2;
-    if (tangentAngle > Math.PI / 2 && tangentAngle < Math.PI * 1.5) tangentAngle += Math.PI;
-    ctx.rotate(tangentAngle);
+    ctx.rotate(middle);
+    if (middle > Math.PI / 2 && middle < Math.PI * 1.5) ctx.rotate(Math.PI);
     ctx.fillStyle = '#FFFFFF';
     ctx.shadowColor = '#00000033';
     ctx.shadowBlur = 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
-    const lines = wrapCanvasPrizeName(prize.name, maxCharacters);
     const lineHeight = fontSize * 1.08;
     const firstLineY = -((lines.length - 1) * lineHeight) / 2;
     lines.forEach((line, lineIndex) => {

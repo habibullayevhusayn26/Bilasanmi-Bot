@@ -45,7 +45,7 @@
       }
     }
     if (line) lines.push(line);
-    return lines.slice(0, 3);
+    return lines;
   }
 
   function draw() {
@@ -84,23 +84,31 @@
       ctx.stroke();
 
       const middle = angle + segmentAngle / 2;
-      const fontSize = prizes.length <= 6 ? 31 : 23;
-      const labelRadius = radius * 0.68;
+      const lines = wrapName(
+        prize.name,
+        prizes.length <= 6 ? 18 : 11
+      );
+      const fontSize = Math.max(
+        14,
+        Math.min(
+          prizes.length <= 6 ? 32 : 25,
+          32 - (lines.length - 1) * 3
+        )
+      );
+      const labelRadius = radius * 0.66;
       ctx.save();
       ctx.translate(
         center + Math.cos(middle) * labelRadius,
         center + Math.sin(middle) * labelRadius
       );
-      let tangentAngle = middle + Math.PI / 2;
-      if (tangentAngle > Math.PI / 2 && tangentAngle < Math.PI * 1.5) tangentAngle += Math.PI;
-      ctx.rotate(tangentAngle);
+      ctx.rotate(middle);
+      if (middle > Math.PI / 2 && middle < Math.PI * 1.5) ctx.rotate(Math.PI);
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
       ctx.shadowColor = '#00000033';
       ctx.shadowBlur = 2;
-      const lines = wrapName(prize.name, prizes.length <= 6 ? 18 : 12);
       const lineHeight = fontSize * 1.08;
       const firstY = -((lines.length - 1) * lineHeight) / 2;
       lines.forEach((line, lineIndex) => {
