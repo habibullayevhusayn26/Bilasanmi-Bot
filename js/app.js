@@ -324,12 +324,12 @@ function drawSpinWheel(canvas, prizes, rotation = 0) {
   ctx.fill();
   ctx.restore();
 
-  const total = prizes.reduce((sum, prize) => sum + prize.probabilityPercent, 0);
-  if (!total) return;
   const count = prizes.length;
+  if (!count) return;
+  const equalSegmentAngle = SPIN_TAU / count;
   let angle = rotation;
   prizes.forEach((prize, index) => {
-    const segmentAngle = prize.probabilityPercent * SPIN_TAU / total;
+    const segmentAngle = equalSegmentAngle;
     const end = angle + segmentAngle;
     ctx.beginPath();
     ctx.moveTo(center, center);
@@ -727,11 +727,11 @@ const actions = {
     const canvas = document.getElementById('spin-wheel');
     if (!canvas) return;
     const prizes = me.spin.prizes;
-    const totalProbability = prizes.reduce((total, prize) => total + prize.probabilityPercent, 0);
+    const equalSegmentAngle = SPIN_TAU / prizes.length;
     let start = 0;
     let winnerMiddle = 0;
     for (const prize of prizes) {
-      const angle = prize.probabilityPercent * SPIN_TAU / totalProbability;
+      const angle = equalSegmentAngle;
       if (prize.id === result.prizeId) {
         winnerMiddle = start + angle / 2;
         break;

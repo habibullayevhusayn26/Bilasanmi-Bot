@@ -58,8 +58,7 @@
     ctx.fillStyle = '#10162A';
     ctx.fill();
 
-    const total = prizes.reduce((sum, prize) => sum + prize.probabilityPercent, 0);
-    if (!total) {
+    if (!prizes.length) {
       ctx.beginPath();
       ctx.arc(center, center, radius * 0.19, 0, TAU);
       ctx.fillStyle = '#09182F';
@@ -69,9 +68,10 @@
       ctx.stroke();
       return;
     }
+    const equalSegmentAngle = TAU / prizes.length;
     let angle = rotation;
     prizes.forEach((prize, index) => {
-      const segmentAngle = prize.probabilityPercent * TAU / total;
+      const segmentAngle = equalSegmentAngle;
       const end = angle + segmentAngle;
       ctx.beginPath();
       ctx.moveTo(center, center);
@@ -144,11 +144,11 @@
     list.disabled = true;
     result.textContent = 'Aylanmoqda...';
     const winner = choosePrize();
-    const total = prizes.reduce((sum, prize) => sum + prize.probabilityPercent, 0);
     let start = 0;
     let winnerMiddle = 0;
+    const equalSegmentAngle = TAU / prizes.length;
     for (const prize of prizes) {
-      const segment = prize.probabilityPercent * TAU / total;
+      const segment = equalSegmentAngle;
       if (prize.id === winner.id) {
         winnerMiddle = start + segment / 2;
         break;

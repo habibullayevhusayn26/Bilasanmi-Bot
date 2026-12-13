@@ -36,6 +36,18 @@ test('many prizes use compact labels and long names are wrapped', async () => {
   assert.doesNotMatch(app, /return lines\.slice\(0, 3\)/);
 });
 
+test('wheel segments have equal visual size regardless of prize percentages', async () => {
+  const [app, standalone] = await Promise.all([
+    readFile(new URL('../js/app.js', import.meta.url), 'utf8'),
+    readFile(new URL('../js/spin-wheel.js', import.meta.url), 'utf8')
+  ]);
+  assert.match(app, /const equalSegmentAngle = SPIN_TAU \/ count/);
+  assert.match(app, /const equalSegmentAngle = SPIN_TAU \/ prizes\.length/);
+  assert.match(standalone, /const equalSegmentAngle = TAU \/ prizes\.length/);
+  assert.doesNotMatch(app, /probabilityPercent \* SPIN_TAU \/ total/);
+  assert.doesNotMatch(standalone, /probabilityPercent \* TAU \/ total/);
+});
+
 test('standalone spin wheel files are present and implement canvas rotation', async () => {
   const [html, js] = await Promise.all([
     readFile(new URL('../spin-wheel.html', import.meta.url), 'utf8'),
